@@ -1838,6 +1838,18 @@ ENDPOINT_REJECTION_ATTRIBUTION: Dict[str, str] = {
     "terminal_bench": ("harness_error for a 400/422 (swebench_common.ENDPOINT_EXCEPTIONS); "
                        "upstream: Terminus-2's ContextLengthExceededError handling for a history "
                        "the model grew past the window"),
+    "terminal_bench_4": ("harness_error for a 400/422 (swebench_common.ENDPOINT_EXCEPTIONS); "
+                         "upstream: Terminus-2's ContextLengthExceededError handling for a history "
+                         "the model grew past the window"),
+    "terminal_bench_science": ("harness_error for a 400/422 (swebench_common.ENDPOINT_EXCEPTIONS); "
+                               "upstream: Terminus-2's ContextLengthExceededError handling for a "
+                               "history the model grew past the window"),
+    "swe_atlas_qna": ("harness_error for a 400/422 (swebench_common.ENDPOINT_EXCEPTIONS); "
+                      "upstream: Terminus-2's ContextLengthExceededError handling for a history "
+                      "the model grew past the window"),
+    "chartography": ("harness_error for a 400/422 (swebench_common.ENDPOINT_EXCEPTIONS); "
+                     "upstream: Terminus-2's ContextLengthExceededError handling for a history "
+                     "the model grew past the window"),
     "mcp_bench": ("harness_error (model_replies.failed_requests: every endpoint or connection "
                   "error of a model request); upstream: MCP-Bench's own handling of a rejected "
                   "over-context request (rejected_over_context)"),
@@ -1954,6 +1966,27 @@ RUN_SHAPING_SUITE_ENV: Dict[str, Dict[str, str]] = {
     "terminal_bench": {"GBENCH_TB_PARSER": "prompt", "GBENCH_TB_TURN_MAX_TOKENS": "decode",
                        "GBENCH_TB_TIMEOUT_MULTIPLIER": "prompt",
                        "GBENCH_TB_CONTAINER_THREADS": "prompt", "GBENCH_TB_SALVAGE_PATCH": "prompt"},
+    "terminal_bench_4": {"GBENCH_TB4_CPU_ONLY": "dataset",
+                         "GBENCH_TB_PARSER": "prompt", "GBENCH_TB_TURN_MAX_TOKENS": "decode",
+                         "GBENCH_TB_TIMEOUT_MULTIPLIER": "prompt",
+                         "GBENCH_TB_CONTAINER_THREADS": "prompt",
+                         "GBENCH_TB_SALVAGE_PATCH": "prompt"},
+    "terminal_bench_science": {"GBENCH_TB_PARSER": "prompt", "GBENCH_TB_TURN_MAX_TOKENS": "decode",
+                               "GBENCH_TB_TIMEOUT_MULTIPLIER": "prompt",
+                               "GBENCH_TB_CONTAINER_THREADS": "prompt",
+                               "GBENCH_TB_SALVAGE_PATCH": "prompt"},
+    "swe_atlas_qna": {"GBENCH_SWE_ATLAS_DATASET_DIR": "dataset",
+                      "GBENCH_SWE_ATLAS_JUDGE_VOTES": "scoring",
+                      "GBENCH_TB_PARSER": "prompt", "GBENCH_TB_TURN_MAX_TOKENS": "decode",
+                      "GBENCH_TB_TIMEOUT_MULTIPLIER": "prompt",
+                      "GBENCH_TB_CONTAINER_THREADS": "prompt",
+                      "GBENCH_TB_SALVAGE_PATCH": "prompt"},
+    "chartography": {"GBENCH_CHARTOGRAPHY_DATASET_DIR": "dataset",
+                     "GBENCH_CHARTOGRAPHY_ALLOW_SAMPLE": "dataset",
+                     "GBENCH_TB_PARSER": "prompt", "GBENCH_TB_TURN_MAX_TOKENS": "decode",
+                     "GBENCH_TB_TIMEOUT_MULTIPLIER": "prompt",
+                     "GBENCH_TB_CONTAINER_THREADS": "prompt",
+                     "GBENCH_TB_SALVAGE_PATCH": "prompt"},
     "toolbench": {"GBENCH_TOOLBENCH_GROUPS": "dataset", "GBENCH_TOOLBENCH_METHOD": "prompt",
                   "GBENCH_TOOLBENCH_EVAL_TIMES": "scoring", "GBENCH_TOOLBENCH_REFERENCE": "scoring",
                   "GBENCH_TOOLBENCH_REFERENCE_DIR": "scoring",

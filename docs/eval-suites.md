@@ -6,7 +6,7 @@ Tier 1 of the capability evaluation: every built-in suite, custom plugins and JS
 
 ## Tier 1: academic and custom evals (`--evals`)
 
-Runs 86 canonical Python benchmarks under `--evals all` (plus `ui_control_osworld` and `swe_lancer`, which run only when named), and custom plugins, against local or remote `/v1` endpoints, in 6 pillars:
+Runs 89 canonical Python benchmarks under `--evals all` (plus `chartography`, `swe_lancer`, and `ui_control_osworld`, which run only when named), and custom plugins, against local or remote `/v1` endpoints, in 6 pillars:
 
 | Pillar | Suite ID | Task name | Description | Special options |
 | :--- | :--- | :--- | :--- | :--- |
@@ -48,6 +48,7 @@ Runs 86 canonical Python benchmarks under `--evals all` (plus `ui_control_osworl
 | | `multipl_e` | MultiPL-E | HumanEval translated into 23 programming languages, scored by execution (pass@1) ([Setup Guide](evals/multipl_e.md)) | Standard |
 | | `ojbench` | OJBench | 232 NOI and ICPC problems, each posed in Python and C++, judged in the DMOJ sandbox ([Setup Guide](evals/ojbench.md)) | `--eval-thinking` |
 | | `scicode` | SciCode | Research-level scientific computing problems (65 main problems, 288 scored sub-steps), scored by execution ([Setup Guide](evals/scicode.md)) | `--eval-thinking` |
+| | `swe_atlas_qna` | SWE-Atlas QnA | Scale AI's 124 repository codebase-comprehension Q&A tasks in Harbor Docker sandboxes (3 trials/task), scored with a 3-vote Gemini rubric judge via `GeminiRelay` (not leaderboard-comparable; optional `GBENCH_SWE_ATLAS_DATASET_DIR` for v1.1) ([Setup Guide](evals/swe_atlas_qna.md)) | `--eval-thinking` |
 | | `swe_bench_live` | SWE-bench Live | Live GitHub issue resolution: every leaderboard tab, Lite (300), Full (1,319), Verified (500), C/C++ (253), C# (136), Java (160), TS/JS (219), Go (138), Rust (171) and Windows (66; needs a Windows Docker host and a passing Windows metadata server check, reported `infra_required` in its own entry otherwise), each with its own resolved-rate headline (`headline_metrics`) ([Setup Guide](evals/swe_bench_live.md)) | `--eval-thinking`, `--eval-categories` |
 | | `swe_bench_multilingual` | SWE-bench Multilingual | 300 GitHub issues from 41 repositories in 9 languages, resolved by an agent ([Setup Guide](evals/swe_bench_multilingual.md)) | `--eval-thinking` |
 | | `swe_bench_pro` | SWE-bench Pro V2 | Scale AI's public set of 642 long-horizon software engineering tasks (Go, Python, JavaScript, TypeScript) ([Setup Guide](evals/swe_bench_pro.md)) | `--eval-thinking` |
@@ -84,10 +85,13 @@ Runs 86 canonical Python benchmarks under `--evals all` (plus `ui_control_osworl
 | | `tau2` | TAU-2 Bench | Airline, retail and telecom customer-service agents that follow a domain policy; full tau2-bench simulator at a pinned revision in the local gbench-tau2 image, pass^1 over 4 trials (tau2-bench leaderboard Overall) ([Setup Guide](evals/tau2.md)) | Standard |
 | | `tau3` | TAU-3 Bench | tau3-bench banking_knowledge RAG domain (full tau2-bench simulator in the local gbench-tau2 image, upstream's alltools retrieval with its dense search on gemini-embedding-001 in place of OpenAI text-embedding-3-large, recorded and not leaderboard-comparable; needs `GEMINI_API_KEY`), pass^1 over 4 trials ([Setup Guide](evals/tau3.md)) | Standard |
 | | `terminal_bench` | TerminalBench | Terminal-Bench 2.1 tasks in sandboxed Linux containers, run with Harbor ([Setup Guide](evals/terminal_bench.md)) | `--eval-thinking` |
+| | `terminal_bench_4` | Terminal-Bench 4 | Terminal-Bench 4 (v4.1.0, 66 tasks; opt-in 63-task CPU-only via `GBENCH_TB4_CPU_ONLY=1`), 5 trials/task in Harbor 0.28.0 Docker sandboxes ([Setup Guide](evals/terminal_bench_4.md)) | `--eval-thinking` |
+| | `terminal_bench_science` | Terminal-Bench Science | Terminal-Bench Science (v0.1.0, 70 scientific computing tasks), 5 trials/task in Harbor 0.28.0 Docker sandboxes ([Setup Guide](evals/terminal_bench_science.md)) | `--eval-thinking` |
 | | `toolbench` | ToolBench | StableToolBench DFSDT agent loop; SoPR Average over the 6 test groups, SoWR against the published ChatGPT-CoT answers ([Setup Guide](evals/toolbench.md)) | Standard |
 | | `ui_control_osworld` | OSWorld | Desktop computer use: OSWorld's 368 tasks in an Ubuntu VM, scored by its deterministic per-task evaluators; not in `--evals all` (runs when named), hard-errors `infra_required` without `/dev/kvm`, Docker, the locally built orchestrator image, the task VM image and the Ubuntu qcow2 ([Setup Guide](evals/ui_control_osworld.md)) | Standard |
 | | `wildclawbench` | WildClawBench | 60 long-horizon real-world agent tasks in 6 categories (English and Chinese), each in its own Docker container ([Setup Guide](evals/wildclawbench.md)) | Standard |
 | **6. Multimodal Vision & Grounding**| `bundled_detection`| Object Detection | Zero-shot COCO val2017 detection on all 5,000 images, scored by pycocotools COCOeval (AP@[.50:.95]; gBench prompt, not leaderboard-comparable) | `--eval-max-soft-tokens` |
+| | `chartography` | Chartography | Surge AI's 100-task visual chart generation and critique benchmark in Harbor 0.28.0 Docker sandboxes with `harbor-rewardkit` Gemini judge via `GeminiRelay`; not in `--evals all` (runs when named with provisioned `GBENCH_CHARTOGRAPHY_DATASET_DIR`) ([Setup Guide](evals/chartography.md)) | `--eval-thinking` |
 | | `chartqa` | ChartQA | Question answering over real charts, 2,500 questions (original PNG bytes) | Standard |
 | | `charxiv` | CharXiv | Academic chart understanding over 1,000 charts: descriptive and reasoning questions, graded with the upstream rubrics | Standard |
 | | `coco_caption` | COCO Caption | Image Captioning, COCO Karpathy 5k test split with the lmms-eval coco_karpathy_test protocol (CIDEr headline; BLEU-1..4, METEOR, ROUGE-L) ([Setup Guide](evals/coco_caption.md)) | Standard |
@@ -98,7 +102,7 @@ Runs 86 canonical Python benchmarks under `--evals all` (plus `ui_control_osworl
 | | `screenspot` | ScreenSpot V2 | ScreenSpot-v2 (official OS-Copilot release) with a gBench mouse-click tool prompt: click accuracy plus the six Mobile/Desktop/Web x Text/Icon cells (not leaderboard-comparable: gBench prompt); a local ScreenSpot-Pro dir only when GBENCH_SCREENSPOT_DATA_DIR names one ([Setup Guide](evals/screenspot.md)) | `--eval-max-soft-tokens` |
 | | `screenspot_pointing` | ScreenSpot-v2 pointing prompt | ScreenSpot-v2 (official OS-Copilot release) with a gBench text-pointing prompt: click accuracy plus the six Mobile/Desktop/Web x Text/Icon cells (not leaderboard-comparable: gBench prompt; renamed from `semantic_keypoint`) | `--eval-max-soft-tokens` |
 | | `textvqa` | TextVQA | Reading text in natural images (scene OCR), 5,000 validation questions (original image bytes) | `--eval-max-soft-tokens` |
-| **Meta targets** | `all` | All built-in suites | Runs the 86 suites of `--evals all` across the 6 pillars (not `swe_lancer` or `ui_control_osworld`) | All built-in suites |
+| **Meta targets** | `all` | All built-in suites | Runs the 89 suites of `--evals all` across the 6 pillars (not `chartography`, `swe_lancer`, or `ui_control_osworld`) | All built-in suites |
 | | `plugins` | All plugins | Runs every plugin discovered in `--eval-plugins-dir` | Discovered plugins |
 
 ```bash

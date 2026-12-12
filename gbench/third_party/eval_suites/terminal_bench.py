@@ -172,6 +172,7 @@ import subprocess
 import tempfile
 import time
 import uuid
+from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from .base import (SHARD_REASON, OfficialSampling, add_comparability_reason, current_shard,
@@ -284,28 +285,36 @@ TERMINAL_BENCH_TRIALS = 5
 FULL_TASK_COUNT = 89
 
 
-def trial_count(attempt_count: Optional[int]) -> Tuple[int, str]:
-    """(trials per task Harbor runs, where the number came from): TERMINAL_BENCH_TRIALS, or an
-    explicit --attempt-count when it is larger. A smaller --attempt-count keeps the protocol's
-    count: running fewer trials than the leaderboard would measure less than it does."""
+def trial_count(attempt_count: Optional[int], *,
+                default_trials: Optional[int] = None,
+                label: Optional[str] = None) -> Tuple[int, str]:
+    """(trials per task Harbor runs, where the number came from): `default_trials` (defaulting
+    to TERMINAL_BENCH_TRIALS), or an explicit --attempt-count when it is larger. A smaller
+    --attempt-count keeps the protocol's count: running fewer trials than the leaderboard would
+    measure less than it does."""
+    if default_trials is None:
+        default_trials = TERMINAL_BENCH_TRIALS
     k = int(attempt_count or 1)
-    if k > TERMINAL_BENCH_TRIALS:
+    if k > default_trials:
         return k, f"--attempt-count {k}"
-    return TERMINAL_BENCH_TRIALS, ("TB2.1 leaderboard minimum (leaderboard/SUBMIT.md: at least "
-                                   f"{TERMINAL_BENCH_TRIALS} trials per task)"
-                                   + (f"; --attempt-count {k} is below it and does not lower it"
-                                      if k > 1 else ""))
+    base_label = label or (
+        f"TB2.1 leaderboard minimum (leaderboard/SUBMIT.md: at least {default_trials} trials per task)"
+    )
+    return default_trials, (base_label
+                            + (f"; --attempt-count {k} is below it and does not lower it"
+                               if k > 1 else ""))
 
 
 def select_task_names(full: List[str], shard: Optional[Tuple[int, int]],
-                      limit: Optional[int]) -> List[str]:
+                      limit: Optional[int], *,
+                      seed: str = "terminal_bench") -> List[str]:
     """The tasks a run with `shard` (I, N) and `--eval-limit` `limit` names: `full` sorted and
     de-duplicated, shard I of N by round-robin (sampling.shard_select), then a seeded draw of
-    `limit` from the shard (sampling.stratified_sample, seed "terminal_bench"); the limit alone
+    `limit` from the shard (sampling.stratified_sample, seed `seed`); the limit alone
     draws from the whole set the same way, so a 1/1 shard and no shard select the same tasks."""
     names = shard_select(sorted(set(full)), shard)
     if limit and int(limit) > 0:
-        names = stratified_sample(names, int(limit), seed="terminal_bench")
+        names = stratified_sample(names, int(limit), seed=seed)
     return list(names)
 
 
@@ -383,15 +392,21 @@ def _task_name_of(data: Dict[str, Any], trial_name: str) -> str:
 
 def _task_metadata(task_id: Any) -> Dict[str, Any]:
     """`category` and `difficulty` from the `[metadata]` of the task's task.toml in Harbor's
-    package task cache (harbor_package_cache: `<org>/<name>/<digest>/task.toml`), when it is
-    there; {} otherwise."""
+    package task cache (harbor_package_cache: `<org>/<name>/<digest>/task.toml`) or local path
+    (`LocalTaskId` dict with `path`), when it is there; {} otherwise."""
     if not isinstance(task_id, dict):
         return {}
+    path: Optional[str] = None
     org, name, ref = task_id.get("org"), task_id.get("name"), str(task_id.get("ref") or "")
-    if not (org and name and ref.startswith("sha256:")):
+    if org and name and ref.startswith("sha256:"):
+        path = os.path.join(harbor_package_cache(), str(org), str(name), ref[len("sha256:"):],
+                            "task.toml")
+    elif isinstance(task_id.get("path"), str) and task_id["path"].strip():
+        candidate = os.path.join(task_id["path"], "task.toml")
+        if os.path.isfile(candidate):
+            path = candidate
+    if not path:
         return {}
-    path = os.path.join(harbor_package_cache(), str(org), str(name), ref[len("sha256:"):],
-                        "task.toml")
     try:
         import tomllib
         with open(path, "rb") as f:
@@ -1004,14 +1019,15 @@ def _forced_env_args() -> List[str]:
 
 def _container_command(argv: Sequence[str], *, jobs_dir: Optional[str] = None,
                        name: Optional[str] = None, env_names: Sequence[str] = (),
-                       docker_socket: bool = True, salvage_patch: bool = False) -> List[str]:
+                       docker_socket: bool = True, salvage_patch: bool = False,
+                       extra_mounts: Sequence[str] = ()) -> List[str]:
     """`docker run` of `argv` in the harness image: removed on exit, tini as PID 1, the host
     network, every capability dropped, no-new-privileges, the invoking user (with the docker
     socket's group), HOME the image's, gbench's Harbor cache at ~/.cache/harbor, _FORCED_ENV
     (Harbor's telemetry off), the variables `env_names` by name (docker copies them from the
     client's environment; a name in _FORCED_ENV is not passed); with `docker_socket` the socket,
     with `jobs_dir` that directory at the same path, with `salvage_patch` the patch file,
-    read-only."""
+    read-only, and any `extra_mounts` (`src:dst:mode`)."""
     cmd = ["docker", "run", "--rm", "--init", "--network", "host", "--cap-drop", "ALL",
            "--security-opt", "no-new-privileges"]
     if name:
@@ -1028,6 +1044,8 @@ def _container_command(argv: Sequence[str], *, jobs_dir: Optional[str] = None,
     if jobs_dir:
         jobs_dir = os.path.abspath(jobs_dir)
         cmd += ["-v", f"{jobs_dir}:{jobs_dir}:rw"]
+    for mount in extra_mounts:
+        cmd += ["-v", mount]
     cmd += ["-v", f"{harbor_cache_dir()}:{_IMAGE_HARBOR_CACHE}:rw", "-e", f"HOME={_IMAGE_HOME}"]
     if salvage_patch:
         cmd += ["-v", f"{os.path.abspath(terminus_salvage_patch.__file__)}:"
@@ -1040,7 +1058,8 @@ def _container_command(argv: Sequence[str], *, jobs_dir: Optional[str] = None,
 
 
 def harbor_command(args: List[str], *, jobs_dir: Optional[str] = None,
-                   name: Optional[str] = None, env_names: Sequence[str] = ()) -> List[str]:
+                   name: Optional[str] = None, env_names: Sequence[str] = (),
+                   extra_mounts: Sequence[str] = ()) -> List[str]:
     """`harbor <args>` in the harness image (_container_command, with the docker socket and
     `jobs_dir` at the same path): Harbor's CLI with the salvage patch installed first
     (terminus_salvage_patch's bootstrap over the mounted patch file) unless
@@ -1049,7 +1068,7 @@ def harbor_command(args: List[str], *, jobs_dir: Optional[str] = None,
     argv = (["python", "-c", terminus_salvage_patch._bootstrap_source(_IMAGE_SALVAGE_PATCH)]
             if patched else ["harbor"])
     return _container_command([*argv, *args], jobs_dir=jobs_dir, name=name, env_names=env_names,
-                              salvage_patch=patched)
+                              salvage_patch=patched, extra_mounts=extra_mounts)
 
 
 def harbor_download_command() -> str:
@@ -1132,7 +1151,39 @@ def harbor_task_images(dataset: str = DEFAULT_DATASET,
     return list(dict.fromkeys(images))
 
 
-def require_task_metadata_blocked(task_names: Optional[List[str]] = None) -> None:
+def local_dataset_task_names(dataset_dir: str) -> List[str]:
+    """Deterministically sorted list of task directory names in a local Harbor dataset directory
+    (each direct subdirectory containing `task.toml`, which Harbor's `-p <dir>` loads and
+    `--include-task-name` matches by directory name)."""
+    root = os.path.abspath(dataset_dir)
+    if not os.path.isdir(root):
+        return []
+    names = []
+    for entry in sorted(os.listdir(root)):
+        if os.path.isfile(os.path.join(root, entry, "task.toml")):
+            names.append(entry)
+    return names
+
+
+def local_task_images(dataset_dir: str,
+                      task_names: Optional[List[str]] = None) -> List[str]:
+    """The task images (`[environment] docker_image` of each `task.toml`) in a local Harbor
+    dataset directory (`-p <dir>`), each once; with `task_names`, those tasks only."""
+    root = os.path.abspath(dataset_dir)
+    entries = list(task_names) if task_names is not None else local_dataset_task_names(root)
+    images: List[str] = []
+    for entry in entries:
+        image = _task_image(os.path.join(root, entry))
+        if image:
+            images.append(image)
+    return list(dict.fromkeys(images))
+
+
+def require_task_metadata_blocked(task_names: Optional[List[str]] = None, *,
+                                  suite_name: str = "terminal_bench",
+                                  dataset: str = DEFAULT_DATASET,
+                                  docs_url: str = DOCS_URL,
+                                  dataset_path: Optional[str] = None) -> None:
     """The cloud metadata server gate before Harbor starts any task container
     (swebench_common.require_task_network_blocked). The agent's commands and the verifier's tests
     run in each task's container, on the compose network Harbor creates for it (a user-defined
@@ -1145,26 +1196,35 @@ def require_task_metadata_blocked(task_names: Optional[List[str]] = None) -> Non
     same docker networks; the network verdict does not depend on the image). Nothing is pulled
     for it. Only when none of them is present is the check infra_required, naming what is
     missing."""
-    selected = harbor_task_images(DEFAULT_DATASET, task_names) if task_names else []
-    images = list(dict.fromkeys([*selected, *harbor_task_images(DEFAULT_DATASET),
-                                 harbor_image()]))
+    if dataset_path:
+        selected = local_task_images(dataset_path, task_names) if task_names else []
+        all_cached = local_task_images(dataset_path)
+    else:
+        selected = harbor_task_images(dataset, task_names) if task_names else []
+        all_cached = harbor_task_images(dataset)
+    images = list(dict.fromkeys([*selected, *all_cached, harbor_image()]))
     if len(images) > 1:
         hint = (f"Any task image of the dataset serves the probe; Harbor pulls each task's image "
-                f"itself when it starts that task, after this check (see {DOCS_URL}).")
+                f"itself when it starts that task, after this check (see {docs_url}).")
     else:
         hint = (f"gbench's Harbor cache ({harbor_package_cache()}) holds no task of the dataset, "
                 f"so gbench cannot name a task image, and the harness image {harbor_image()} is "
                 f"not present either; build it ({harbor_image_build_command()}) (see "
-                f"{DOCS_URL}).")
+                f"{docs_url}).")
     swebench_common.require_task_network_blocked(
-        "terminal_bench", images, docs_url=DOCS_URL, hint=hint,
+        suite_name, images, docs_url=docs_url, hint=hint,
         resolve=swebench_common.TASK_INSTALL_HOSTS)
 
 
-def _cached_task_names(task_names: Optional[List[str]]) -> Tuple[int, int]:
+def _cached_task_names(task_names: Optional[List[str]], *,
+                       dataset: Optional[str] = None,
+                       full_task_count: Optional[int] = None) -> Tuple[int, int]:
     """(tasks of the run with a task.toml in gbench's Harbor cache, tasks of the run): the named
-    tasks, or with `task_names` None the whole pinned dataset (FULL_TASK_COUNT)."""
-    org = DEFAULT_DATASET.split("/", 1)[0]
+    tasks, or with `task_names` None the whole pinned dataset (`full_task_count`)."""
+    dataset = dataset or DEFAULT_DATASET
+    if full_task_count is None:
+        full_task_count = FULL_TASK_COUNT
+    org = dataset.split("/", 1)[0]
     org_dir = os.path.join(harbor_package_cache(), org)
     if task_names is not None:
         entries = [n.split("/", 1)[1] for n in task_names if n.startswith(org + "/")]
@@ -1174,14 +1234,18 @@ def _cached_task_names(task_names: Optional[List[str]]) -> Tuple[int, int]:
             entries = sorted(os.listdir(org_dir))
         except OSError:
             entries = []
-        wanted = FULL_TASK_COUNT
+        wanted = full_task_count
     have = sum(1 for e in entries if _task_image(os.path.join(org_dir, e)))
     return min(have, wanted), wanted
 
 
 def ensure_dataset_cached(task_names: Optional[List[str]] = None,
-                          run: Any = None) -> Dict[str, Any]:
-    """Download the pinned dataset (DATASET_SPEC) into gbench's Harbor cache with the harness
+                          run: Any = None, *,
+                          suite_name: str = "terminal_bench",
+                          dataset: Optional[str] = None,
+                          dataset_spec: Optional[str] = None,
+                          full_task_count: Optional[int] = None) -> Dict[str, Any]:
+    """Download the pinned dataset (`dataset_spec`) into gbench's Harbor cache with the harness
     image (`harbor dataset download --cache`, as harbor_download_command; no docker socket, as
     the invoking user) when the cache lacks a task of the run, so its task images are known
     before Harbor starts (for the pre-pull and the metadata probe). `harbor run` downloads into
@@ -1189,13 +1253,17 @@ def ensure_dataset_cached(task_names: Optional[List[str]] = None,
     logged and recorded; Harbor then downloads the tasks itself. Returns {cached, of, download:
     None | {returncode, cached_after}}."""
     run = run or subprocess.run
-    have, wanted = _cached_task_names(task_names)
+    dataset = dataset or DEFAULT_DATASET
+    dataset_spec = dataset_spec or DATASET_SPEC
+    if full_task_count is None:
+        full_task_count = FULL_TASK_COUNT
+    have, wanted = _cached_task_names(task_names, dataset=dataset, full_task_count=full_task_count)
     record: Dict[str, Any] = {"cached": have, "of": wanted, "download": None}
     if have >= wanted:
         return record
     _prepare_harbor_cache()
     env = _credential_free_env()
-    cmd = _container_command(["harbor", "dataset", "download", DATASET_SPEC, "--cache"],
+    cmd = _container_command(["harbor", "dataset", "download", dataset_spec, "--cache"],
                              env_names=container_env_names(env), docker_socket=False)
     try:
         proc = run(cmd, capture_output=True, text=True, timeout=1800, env=env,
@@ -1203,21 +1271,42 @@ def ensure_dataset_cached(task_names: Optional[List[str]] = None,
         rc = proc.returncode
     except (OSError, subprocess.SubprocessError) as e:
         rc = f"{type(e).__name__}"
-    after, _ = _cached_task_names(task_names)
+    after, _ = _cached_task_names(task_names, dataset=dataset, full_task_count=full_task_count)
     record["download"] = {"returncode": rc, "cached_after": after}
     if rc != 0:
-        logger.warning("[terminal_bench] the dataset download into gbench's Harbor cache ended "
-                       "with %s; Harbor downloads the tasks itself when the run starts", rc)
+        logger.warning("[%s] the dataset download into gbench's Harbor cache ended "
+                       "with %s; Harbor downloads the tasks itself when the run starts",
+                       suite_name, rc)
     return record
 
 
-def prepare_task_images(task_names: Optional[List[str]] = None
+def prepare_task_images(task_names: Optional[List[str]] = None, *,
+                        suite_name: str = "terminal_bench",
+                        dataset: Optional[str] = None,
+                        dataset_spec: Optional[str] = None,
+                        full_task_count: Optional[int] = None,
+                        dataset_path: Optional[str] = None
                         ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     """(ensure_dataset_cached's record, prepull_task_images' record) for the run's tasks
     (`task_names`, None for the whole pinned dataset): what runs before Harbor starts."""
-    dataset_cache = ensure_dataset_cached(task_names)
-    images = (harbor_task_images(DEFAULT_DATASET, task_names) if task_names
-              else harbor_task_images(DEFAULT_DATASET))
+    dataset = dataset or DEFAULT_DATASET
+    dataset_spec = dataset_spec or DATASET_SPEC
+    if full_task_count is None:
+        full_task_count = FULL_TASK_COUNT
+    if dataset_path:
+        names = task_names if task_names is not None else local_dataset_task_names(dataset_path)
+        dataset_cache = {"cached": len(names), "of": len(names), "download": None,
+                         "local_path": os.path.abspath(dataset_path)}
+        images = local_task_images(dataset_path, task_names)
+        return dataset_cache, prepull_task_images(images)
+    if suite_name == "terminal_bench" and dataset == DEFAULT_DATASET and dataset_spec == DATASET_SPEC:
+        dataset_cache = ensure_dataset_cached(task_names)
+    else:
+        dataset_cache = ensure_dataset_cached(
+            task_names, suite_name=suite_name, dataset=dataset,
+            dataset_spec=dataset_spec, full_task_count=full_task_count)
+    images = (harbor_task_images(dataset, task_names) if task_names
+              else harbor_task_images(dataset))
     return dataset_cache, prepull_task_images(images)
 
 
@@ -1276,18 +1365,31 @@ def trial_dns_harness_error(trial_dir: str, passed: bool) -> Dict[str, Any]:
     return {"dns_failure_hosts": hosts}
 
 
-def dns_recheck(task_names: Optional[List[str]], hosts: List[str]) -> Optional[List[str]]:
+def dns_recheck(task_names: Optional[List[str]], hosts: List[str], *,
+                suite_name: str = "terminal_bench",
+                dataset: str = DEFAULT_DATASET,
+                docs_url: str = DOCS_URL,
+                dataset_path: Optional[str] = None) -> Optional[List[str]]:
     """The hosts of `hosts` a fresh probe container cannot resolve after the run, on the task
     networks, in a cached task image already on the host (the run's own tasks first); None when
     it could not tell (swebench_common.unresolved_after_run)."""
-    selected = harbor_task_images(DEFAULT_DATASET, task_names) if task_names else []
-    images = list(dict.fromkeys([*selected, *harbor_task_images(DEFAULT_DATASET)]))
-    return swebench_common.unresolved_after_run("terminal_bench", images, hosts,
-                                                docs_url=DOCS_URL)
+    if dataset_path:
+        selected = local_task_images(dataset_path, task_names) if task_names else []
+        all_cached = local_task_images(dataset_path)
+    else:
+        selected = harbor_task_images(dataset, task_names) if task_names else []
+        all_cached = harbor_task_images(dataset)
+    images = list(dict.fromkeys([*selected, *all_cached]))
+    return swebench_common.unresolved_after_run(suite_name, images, hosts,
+                                                docs_url=docs_url)
 
 
 def attribute_dns_failures(trials: List[Dict[str, Any]],
-                           task_names: Optional[List[str]] = None) -> None:
+                           task_names: Optional[List[str]] = None, *,
+                           suite_name: str = "terminal_bench",
+                           dataset: str = DEFAULT_DATASET,
+                           docs_url: str = DOCS_URL,
+                           dataset_path: Optional[str] = None) -> None:
     """Mark the DNS candidates of `trials` (dns_failure_hosts without a note, not already a
     harness error): `harness_error: "dns"` with `dns_failure_evidence` when
     swebench_common.corroborated_dns_failures finds the failure corroborated (another candidate
@@ -1295,8 +1397,13 @@ def attribute_dns_failures(trials: List[Dict[str, Any]],
     candidates = {t["trial_name"]: t["dns_failure_hosts"] for t in trials
                   if t.get("dns_failure_hosts") and not t.get("dns_failure_note")
                   and not t.get("harness_error")}
-    errors, kept = swebench_common.corroborated_dns_failures(
-        candidates, recheck=lambda hosts: dns_recheck(task_names, hosts))
+    if suite_name == "terminal_bench" and dataset == DEFAULT_DATASET and not dataset_path:
+        recheck = lambda hosts: dns_recheck(task_names, hosts)
+    else:
+        recheck = lambda hosts: dns_recheck(
+            task_names, hosts, suite_name=suite_name, dataset=dataset,
+            docs_url=docs_url, dataset_path=dataset_path)
+    errors, kept = swebench_common.corroborated_dns_failures(candidates, recheck=recheck)
     for t in trials:
         name = t.get("trial_name")
         if name in errors:
@@ -1472,6 +1579,71 @@ def _credential_free_env() -> Dict[str, str]:
     return credential_free_env(os.environ.copy())
 
 
+@dataclass(frozen=True)
+class HarborSuiteSpec:
+    """Configuration for a Harbor 0.28.0 evaluation suite running on HARBOR_IMAGE_DEFAULT."""
+    suite_name: str
+    docs_url: str
+    dataset_name: str
+    dataset_ref: str
+    full_task_count: int
+    default_trials: int
+    sampling: OfficialSampling
+    trials_label: str
+    leaderboard_temp_note: str
+    dataset_path_override: Optional[str] = None
+    verifier_env: Tuple[Tuple[str, str], ...] = ()
+    extra_comparability_reasons: Tuple[str, ...] = ()
+    extra_result_fields: Tuple[Tuple[str, Any], ...] = ()
+    seed_name: Optional[str] = None
+    progress_label: Optional[str] = None
+
+    @property
+    def dataset_spec(self) -> str:
+        return f"{self.dataset_name}@{self.dataset_ref}"
+
+    @property
+    def effective_seed(self) -> str:
+        return self.seed_name or self.suite_name
+
+    @property
+    def effective_progress_label(self) -> str:
+        return self.progress_label or self.suite_name.upper()
+
+
+def _tb21_spec() -> HarborSuiteSpec:
+    """Build the TB2.1 spec at call time so test monkeypatches of module constants take effect."""
+    return HarborSuiteSpec(
+        suite_name="terminal_bench",
+        docs_url=DOCS_URL,
+        dataset_name=DEFAULT_DATASET,
+        dataset_ref=DATASET_REF,
+        full_task_count=FULL_TASK_COUNT,
+        default_trials=TERMINAL_BENCH_TRIALS,
+        sampling=TERMINAL_BENCH_SAMPLING,
+        trials_label=(f"TB2.1 leaderboard minimum (leaderboard/SUBMIT.md: at least "
+                      f"{TERMINAL_BENCH_TRIALS} trials per task)"),
+        leaderboard_temp_note="the TB2.1 leaderboard runs terminus-2 at temperature 1",
+        seed_name="terminal_bench",
+        progress_label="TERMINAL_BENCH",
+    )
+
+
+def run_harbor_suite(
+    spec: HarborSuiteSpec,
+    model_name: str,
+    base_url: str,
+    concurrency: int = 1,
+    enable_thinking: bool = False,
+    **kwargs,
+) -> Dict[str, Any]:
+    """Run a Harbor 0.28.0 evaluation suite described by `spec`."""
+    return run_terminal_bench(
+        model_name, base_url,
+        concurrency=concurrency, enable_thinking=enable_thinking,
+        _spec=spec, **kwargs)
+
+
 def run_terminal_bench(
     model_name: str,
     base_url: str,
@@ -1479,12 +1651,19 @@ def run_terminal_bench(
     enable_thinking: bool = False,
     **kwargs,
 ) -> Dict[str, Any]:
-    """Run official Terminal-Bench 2.1 evaluation suite via Harbor framework."""
+    """Run official Terminal-Bench 2.1 (or another HarborSuiteSpec via `_spec`) via Harbor."""
+    spec: HarborSuiteSpec = kwargs.pop("_spec", None) or _tb21_spec()
+    is_tb21 = spec.suite_name == "terminal_bench"
+    suite = spec.suite_name
+    docs_url = spec.docs_url
+    dataset_spec = spec.dataset_spec
+    local_dir = os.path.abspath(spec.dataset_path_override) if spec.dataset_path_override else None
+
     ok, reason = check_terminal_bench_prerequisites()
     if not ok:
         # No-skip policy: a missing prerequisite must HARD-ERROR, never emit a fabricated 0%/skip
         # row. evals.py isolates the raise into a status:"error" row and continues the sweep.
-        raise infra_required("terminal_bench", reason, DOCS_URL)
+        raise infra_required(suite, reason, docs_url)
     # The harness the run executes: the image the check verified (its labels carry
     # HARBOR_VERSION; the check refuses any other release).
     harness_image = {"image": harbor_image(), "id": _VERIFIED_IMAGE.get("id"),
@@ -1496,38 +1675,45 @@ def run_terminal_bench(
     total = 0
     correct = 0
     sample_traces: List[Dict[str, Any]] = []
-    # Trials per task (Harbor -k): the leaderboard's 5, or a larger explicit --attempt-count.
+    # Trials per task (Harbor -k): the protocol's default, or a larger explicit --attempt-count.
     attempts_requested = int(kwargs.get("attempt_count") or 1)
-    n_trials, trials_source = trial_count(attempts_requested)
+    if is_tb21:
+        n_trials, trials_source = trial_count(attempts_requested)
+    else:
+        n_trials, trials_source = trial_count(
+            attempts_requested, default_trials=spec.default_trials, label=spec.trials_label)
 
-    # Task selection (see the module docstring): with a shard or a limit, the pinned dataset's
-    # sorted task names, shard I of N first, then a seeded draw of --eval-limit from the shard,
-    # passed to Harbor as --include-task-name (never --n-tasks, which takes Harbor's first N in
-    # registry order).
+    # Task selection: with a shard or a limit, the pinned dataset's sorted task names, shard I of N
+    # first, then a seeded draw of --eval-limit from the shard, passed to Harbor as
+    # --include-task-name (never --n-tasks, which takes Harbor's first N in registry order).
     shard_spec = current_shard()
     shard = (shard_spec.index, shard_spec.count) if shard_spec else None
     include_names: Optional[List[str]] = None
     shard_size: Optional[int] = None
     if shard or limit:
         try:
-            full = _dataset_task_names(DATASET_SPEC)
+            full = local_dataset_task_names(local_dir) if local_dir else _dataset_task_names(dataset_spec)
         except Exception as e:
             # No fabrication: without the real task list the subset cannot be built, and running
             # the full set (or Harbor's first N) would misreport what was measured.
             wanted = (f"--shard {shard[0]}/{shard[1]}" if shard else "") + (
                 f"{' and ' if shard else ''}--eval-limit {limit}" if limit else "")
             raise infra_required(
-                "terminal_bench",
+                suite,
                 f"{wanted} was requested but Harbor's registry could not be queried to enumerate "
-                f"{DATASET_SPEC}'s task list ({type(e).__name__}: {e}); the subset cannot be "
-                f"built without it", DOCS_URL) from e
+                f"{dataset_spec}'s task list ({type(e).__name__}: {e}); the subset cannot be "
+                f"built without it", docs_url) from e
         if not full:
-            raise infra_required("terminal_bench", f"Harbor's registry listed no task for "
-                                 f"{DATASET_SPEC}; nothing can be selected", DOCS_URL)
-        include_names = select_task_names(full, shard, limit)
+            source_desc = f"local dataset directory {local_dir!r}" if local_dir else f"Harbor's registry for {dataset_spec}"
+            raise infra_required(suite, f"{source_desc} listed no task; nothing can be selected",
+                                 docs_url)
+        if is_tb21:
+            include_names = select_task_names(full, shard, limit)
+        else:
+            include_names = select_task_names(full, shard, limit, seed=spec.effective_seed)
         shard_size = len(include_names)
-        logger.info("[terminal_bench] %s%d of %d tasks%s", (f"shard {shard[0]}/{shard[1]}: "
-                                                          if shard else ""),
+        logger.info("[%s] %s%d of %d tasks%s", suite,
+                    (f"shard {shard[0]}/{shard[1]}: " if shard else ""),
                     shard_size, len(full),
                     f" (drawn for --eval-limit {limit})" if limit else "")
         if shard_size == 0:
@@ -1536,12 +1722,12 @@ def run_terminal_bench(
             # the score is withheld (never a 0).
             empty = (f"empty shard {shard[0]}/{shard[1]}: no items on this node "
                      f"({len(full)} in the full set)")
-            logger.warning("[terminal_bench] %s; nothing to run on this node.", empty)
+            logger.warning("[%s] %s; nothing to run on this node.", suite, empty)
             temperature, temperature_source = resolve_official_sampling(
-                "terminal_bench", TERMINAL_BENCH_SAMPLING, thinking=enable_thinking)
-            return {
+                suite, spec.sampling, thinking=enable_thinking)
+            empty_res = {
                 "benchmark_type": "eval",
-                "eval_name": "terminal_bench",
+                "eval_name": suite,
                 "model_name": model_name,
                 "thinking": enable_thinking,
                 "total_questions": 0,
@@ -1560,8 +1746,8 @@ def run_terminal_bench(
                 "harbor_version": HARBOR_VERSION,
                 "harness_image": harness_image,
                 "harness_telemetry": dict(HARNESS_TELEMETRY),
-                "dataset": DEFAULT_DATASET,
-                "dataset_ref": DATASET_REF,
+                "dataset": spec.dataset_name,
+                "dataset_ref": spec.dataset_ref,
                 **shard_identity(shard_spec),
                 "attempts": {"attempts_requested": attempts_requested,
                              "attempts_per_sample": n_trials, "source": trials_source},
@@ -1573,22 +1759,38 @@ def run_terminal_bench(
                 "status_reason": empty,
                 "duration_s": round(time.time() - start_time, 2),
             }
+            for k_extra, v_extra in spec.extra_result_fields:
+                empty_res[k_extra] = v_extra
+            return empty_res
 
     # One task set, no settings: --eval-limit N is N tasks in total, each run its trials (Harbor
     # -k: repeats of one task, not extra samples).
+    expected_full_tasks = (len(local_dataset_task_names(local_dir))
+                           if local_dir else spec.full_task_count)
     workload = eval_limit_plan(
-        "terminal_bench", limit, len(include_names) if include_names is not None
-        else FULL_TASK_COUNT, attempts=n_trials, unit="trials")
+        suite, limit, len(include_names) if include_names is not None
+        else expected_full_tasks, attempts=n_trials, unit="trials")
 
     # The model's commands run in the task containers, which have network access: the cloud
     # metadata server must be blocked there, and the verifiers' package hosts must resolve,
     # before anything of the run starts (the probe uses an image already on the host).
-    require_task_metadata_blocked(include_names)
+    if is_tb21:
+        require_task_metadata_blocked(include_names)
+    else:
+        require_task_metadata_blocked(
+            include_names, suite_name=suite, dataset=spec.dataset_name,
+            docs_url=docs_url, dataset_path=local_dir)
 
     # The run's tasks in gbench's Harbor cache (downloaded now when missing, as `harbor run`
     # would on first use), and their images pulled on this host with the user's registry login
     # (Harbor's own pulls in the harness container are anonymous).
-    dataset_cache, prepull = prepare_task_images(include_names)
+    if is_tb21:
+        dataset_cache, prepull = prepare_task_images(include_names)
+    else:
+        dataset_cache, prepull = prepare_task_images(
+            include_names, suite_name=suite, dataset=spec.dataset_name,
+            dataset_spec=dataset_spec, full_task_count=spec.full_task_count,
+            dataset_path=local_dir)
 
     relay = None
     with _jobs_dir() as tmp_dir, contextlib.ExitStack() as stack:
@@ -1607,7 +1809,7 @@ def run_terminal_bench(
         # requests); the relay adds the key only when there is one.
         key = endpoint_api_key()
         relay = swebench_common.EndpointRelay(endpoint, "127.0.0.1", key=key,
-                                              name="terminal-bench-model-relay")
+                                              name=f"{suite.replace('_', '-')}-model-relay")
         # a Terminus-2 turn sends no max_tokens and may run to the end of the window: the
         # relay outlasts the client's own timeout (model_client_timeout)
         relay.TIMEOUT_S = max(swebench_common.EndpointRelay.TIMEOUT_S, 6 * 60 * 60,
@@ -1616,34 +1818,25 @@ def run_terminal_bench(
         try:
             relay.start()
         except OSError as e:
-            raise infra_required("terminal_bench", f"gbench's relay to the model endpoint "
+            raise infra_required(suite, f"gbench's relay to the model endpoint "
                                  f"could not listen on 127.0.0.1 ({type(e).__name__}: {e})",
-                                 DOCS_URL) from None
+                                 docs_url) from None
         stack.callback(relay.stop)
         endpoint = relay.url
         env["OPENAI_BASE_URL"] = endpoint
         env["OPENAI_API_KEY"] = "EMPTY"
 
-        # The temperature is gbench's rule (1.0 with --thinking, 0.0 without; the operator's
-        # GBENCH_TERMINAL_BENCH_TEMPERATURE or --temperature replaces it); one other than the TB2.1
-        # leaderboard's 1 (TERMINAL_BENCH_SAMPLING) is named below. No max_tokens in either thinking mode, as Terminus-2 and LiteLLM send
-        # none (the token-limit policy's "not_sent": the server's default, the room left in the
-        # context window, so a --thinking turn is never capped below --max-output-tokens).
         temperature, temperature_source = resolve_official_sampling(
-            "terminal_bench", TERMINAL_BENCH_SAMPLING, thinking=enable_thinking)
-        official = TERMINAL_BENCH_SAMPLING.record(temperature, temperature_source)
-        plan = resolve_token_budget("terminal_bench", TERMINAL_BENCH_SAMPLING,
+            suite, spec.sampling, thinking=enable_thinking)
+        official = spec.sampling.record(temperature, temperature_source)
+        plan = resolve_token_budget(suite, spec.sampling,
                                     thinking=enable_thinking,
                                     max_output_tokens=kwargs.get("max_output_tokens"))
         official.update(plan.record())
         parser_name = agent_parser()
         agent_name = kwargs.get("agent", "terminus-2")
         harbor_model = model_name if model_name.startswith("openai/") else f"openai/{model_name}"
-        # GBENCH_TB_TURN_MAX_TOKENS: an opt-in per-turn cap (a backstop for a slow endpoint, where
-        # one uncapped turn can run for most of a task's agent budget); none is sent by default.
         turn_cap = _turn_token_cap(enable_thinking)
-        # timeout / max_retries reach litellm.acompletion (Harbor's LiteLLM.call merges
-        # llm_call_kwargs into its completion kwargs): no hidden 600 s cap (model_client_timeout)
         client_timeout = model_client_timeout(turn_cap)
         llm_call_kwargs: Dict[str, Any] = {
             "extra_body": {"chat_template_kwargs": {"enable_thinking": enable_thinking}},
@@ -1656,22 +1849,12 @@ def run_terminal_bench(
                            f"max_tokens={turn_cap} (an opt-in deviation; Terminus-2 sends none)")
         else:
             tokens_note = plan.note
-        # GBENCH_TB_CONTAINER_THREADS (opt-in, none by default) reaches the agent and the verifier
-        # through two separate channels, because they run through different code paths in Harbor
-        # and neither inherits the other's environment:
-        #   agent    -> `--agent-env` -> config.env -> terminus-2's `extra_env` ->
-        #               `tmux new-session -e K=V`, so every command the agent types
-        #               inherits it (tmux 3.4 in these images; -e needs >= 3.2)
-        #   verifier -> `--verifier-env` -> config.verifier.env -> `override_env` on the
-        #               verifier's exec
-        # See the note at the flags themselves for why the agent side must NOT go through
-        # `--agent-kwarg`.
         thread_env = container_thread_env()
+        dataset_args = ["-p", local_dir] if local_dir else ["-d", dataset_spec]
         cmd = [
             "harbor",
             "run",
-            "-d",
-            DATASET_SPEC,
+            *dataset_args,
             "--agent",
             agent_name,
             "--model",
@@ -1689,53 +1872,40 @@ def run_terminal_bench(
             "--agent-kwarg",
             f"llm_call_kwargs={json.dumps(llm_call_kwargs)}",
         ]
-        for key, value in thread_env.items():
-            # `--agent-env`, NOT `--agent-kwarg extra_env={...}`. Terminus-2 does take an
-            # `extra_env` constructor kwarg, but AgentFactory already fills it from
-            # `config.env` and then splats the agent kwargs on top:
-            #     create_agent_from_name(..., extra_env=extra_env, **agent_kwargs)
-            # so supplying it through kwargs is a guaranteed
-            # `TypeError: got multiple values for keyword argument 'extra_env'`, which
-            # killed the whole job 8 seconds in on 2026-08-19. `--agent-env` populates
-            # `config.env`, which is the same destination by the supported route.
-            cmd.extend(["--agent-env", f"{key}={value}"])
-            # The verifier is a separate exec with its own env; without this the SCORING
-            # run still thrashes and a timeout there fails a correct solution.
-            cmd.extend(["--verifier-env", f"{key}={value}"])
+        for vkey, vvalue in thread_env.items():
+            # `--agent-env`, NOT `--agent-kwarg extra_env={...}` (AgentFactory already fills
+            # extra_env= from config.env and splats agent_kwargs on top).
+            cmd.extend(["--agent-env", f"{vkey}={vvalue}"])
+            cmd.extend(["--verifier-env", f"{vkey}={vvalue}"])
+        for vkey, vvalue in spec.verifier_env:
+            cmd.extend(["--verifier-env", f"{vkey}={vvalue}"])
 
-        # The agent-timeout multiplier: the canonical 1.0 unless GBENCH_TB_TIMEOUT_MULTIPLIER
-        # sets one (an opt-in deviation for a slow endpoint; on 2026-08-18 every task of a
-        # 3-task --thinking run timed out after 10-25 minutes). Only the AGENT's clock is scaled;
-        # the verifier timeout is a correctness bound and never moves.
         tmult_arg = _timeout_multiplier(enable_thinking)
         cmd.extend(["--agent-timeout-multiplier", tmult_arg])
 
-        # Trials per task (Harbor -k / --n-attempts): the leaderboard's count (trial_count), and
-        # the leaderboard's retries of a trial that raised (TRIAL_MAX_RETRIES).
         cmd.extend(["--n-attempts", str(n_trials)])
         cmd.extend(["--max-retries", str(TRIAL_MAX_RETRIES)])
         if include_names is not None:
-            # Name the selected tasks exactly; `--include-task-name` fnmatches each `org/name`.
-            # `--n-tasks` is never passed: it would take Harbor's first N in registry order.
             for task_name in include_names:
                 cmd.extend(["--include-task-name", task_name])
 
         import threading
 
         full_output_lines = []
-        total_expected = (shard_size if include_names is not None else FULL_TASK_COUNT) * n_trials
+        total_expected = (shard_size if include_names is not None else expected_full_tasks) * n_trials
         seen_trials = set()
         correct_trials = 0
 
-        # Harbor's CLI runs in the harness image the prerequisite check verified
-        # (harbor_command), with the salvage coercion installed inside the harbor process:
-        # Harbor's XML-salvage path returns a bare str where the caller expects an LLMResponse,
-        # killing the trial with AttributeError (reachable only with GBENCH_TB_PARSER=xml and a
-        # turn cap; with the canonical json parser the branch never runs).
-        container = f"gbench-terminal-bench-{uuid.uuid4().hex[:12]}"
+        container = f"gbench-{suite.replace('_', '-')}-{uuid.uuid4().hex[:12]}"
         _prepare_harbor_cache()
-        cmd = harbor_command(cmd[1:], jobs_dir=tmp_dir, name=container,
-                             env_names=container_env_names(env))
+        extra_mounts = (f"{local_dir}:{local_dir}:ro",) if local_dir else ()
+        if extra_mounts:
+            cmd = harbor_command(cmd[1:], jobs_dir=tmp_dir, name=container,
+                                 env_names=container_env_names(env),
+                                 extra_mounts=extra_mounts)
+        else:
+            cmd = harbor_command(cmd[1:], jobs_dir=tmp_dir, name=container,
+                                 env_names=container_env_names(env))
         proc = None
         try:
             proc = subprocess.Popen(
@@ -1748,7 +1918,6 @@ def run_terminal_bench(
                 bufsize=1,
             )
 
-            # Consume any direct stdout from Harbor asynchronously
             def _read_stdout():
                 if proc.stdout:
                     line_iter = iter(proc.stdout.readline, "") if hasattr(proc.stdout, "readline") else iter(proc.stdout or [])
@@ -1758,8 +1927,7 @@ def run_terminal_bench(
             stdout_thread = threading.Thread(target=_read_stdout, daemon=True)
             stdout_thread.start()
 
-            with tqdm(total=total_expected, desc="Eval [TERMINAL_BENCH]") as pbar:
-                # Monitor trial progress via result.json files on disk
+            with tqdm(total=total_expected, desc=f"Eval [{spec.effective_progress_label}]") as pbar:
                 while proc.poll() is None:
                     time.sleep(2)
                     for root, _, files in os.walk(tmp_dir):
@@ -1788,7 +1956,6 @@ def run_terminal_bench(
                 proc.wait()
                 stdout_thread.join(timeout=1.0)
 
-                # Final sweep to catch any remaining results on completion
                 for root, _, files in os.walk(tmp_dir):
                     if "result.json" in files:
                         rf_path = os.path.join(root, "result.json")
@@ -1812,24 +1979,17 @@ def run_terminal_bench(
             if proc.returncode != 0:
                 logger.error(f"Harbor CLI exited with code {proc.returncode}")
         except Exception as e:
-            # A crashed external harness produced no trustworthy number: hard-error rather than
-            # record a fabricated 0.0 row (no-skip/no-partial policy). The _jobs_dir context keeps
-            # Harbor's logs for diagnosis (failed=True) on the way out.
             logger.error(f"Failed to execute Harbor CLI: {e}")
             raise infra_required(
-                "terminal_bench",
+                suite,
                 f"the Harbor harness failed to execute ({type(e).__name__}: {e}) - a harness/infra "
                 "failure, not a model result",
-                DOCS_URL) from e
+                docs_url) from e
         finally:
-            # The container outlives a docker client that was interrupted or killed (still
-            # running, or ended by a signal): stop it so Harbor can stop its task containers.
             rc = getattr(proc, "returncode", None) if proc is not None else None
             if proc is not None and (proc.poll() is None or (isinstance(rc, int) and rc < 0)):
                 _stop_container(container, proc)
 
-        # Specifically scan for Harbor result.json files (ignoring config.json, lock.json).
-        # The sibling `agent/trajectory.json` IS read - see `_trajectory_text`.
         trial_results = []
         parse_failures: List[str] = []
         job_stats = {}
@@ -1849,13 +2009,6 @@ def run_terminal_bench(
                                 is_passed = reward_val is not None and reward_val >= 1.0
                                 trial_name = data.get("trial_name", os.path.basename(root))
                                 exc = data.get("exception_info", {}).get("exception_type") if data.get("exception_info") else None
-                                # `AgentTimeoutError` on its own does not say WHY the agent
-                                # ran out of time - a hard task and a model looping on the
-                                # same command look identical in the result. Harbor's
-                                # jobs-dir is a TemporaryDirectory that is deleted on exit,
-                                # so unless the evidence is lifted out here it is gone:
-                                # after the 2026-08-18 run there was no way to tell whether
-                                # the two timed-out trials were stuck in a loop.
                                 agent = data.get("agent_result") if isinstance(
                                     data.get("agent_result"), dict) else {}
                                 transcript, traj_steps = _trajectory_text(root)
@@ -1863,27 +2016,17 @@ def run_terminal_bench(
                                     transcript = _agent_transcript(agent, data)
                                 meta = agent.get("metadata") if isinstance(
                                     agent.get("metadata"), dict) else {}
-                                # `n_episodes` and `api_request_times_msec` separate the two
-                                # explanations a timeout cannot: few slow turns (the model
-                                # is generating too much per turn) vs many fast ones (the
-                                # agent is thrashing). Terminus records both on the context
-                                # in a `finally`, so they survive the timeout.
                                 times = meta.get("api_request_times_msec") or []
                                 times = [t for t in times if isinstance(t, (int, float))]
-                                # An exception outside the model's control (environment,
-                                # docker, agent setup, the endpoint, ...) is a harness error;
-                                # otherwise a verifier that could not resolve its package hosts
-                                # before its tests ran is a DNS candidate (attribute_dns_failures).
                                 exc_why, exc_note = trial_exception_verdict(data, reward_val)
                                 task_id = _task_id_record(data.get("task_id"))
                                 trial_results.append({
                                     "trial_name": trial_name,
-                                    # Harbor's canonical task identity (TrialResult)
                                     "task_name": _task_name_of(data, trial_name),
                                     "task_id": task_id,
                                     "task_checksum": data.get("task_checksum"),
                                     **_task_metadata(task_id),
-                                    "reward": reward_val,  # None when the trial recorded no reward
+                                    "reward": reward_val,
                                     "passed": is_passed,
                                     "exception": exc,
                                     **({"harness_error": "exception",
@@ -1904,25 +2047,17 @@ def run_terminal_bench(
                                     "repetition_onset": repetition_onset(transcript),
                                 })
                     except Exception as e:
-                        # WARNING, not debug: on 2026-08-18 Harbor completed 3/3 trials in
-                        # 2h40 and gbench published `total_questions: 0` because every
-                        # per-trial parse failed silently here. A swallowed exception on
-                        # the only path that turns work into a score is not a debug detail.
                         parse_failures.append(f"{fpath}: {type(e).__name__}: {e}")
                         logger.warning("Could not parse %s: %s: %s",
                                        fpath, type(e).__name__, e)
 
-        # Keep the jobs dir when any TRIAL errored too, not just when parsing did. On
-        # 2026-08-19 two trials died with a bare `AttributeError` after 3 turns; parsing
-        # succeeded, so the dir was cleaned up and the traceback went with it. A trial
-        # that crashed is exactly when the logs are wanted.
         trial_errors = [t for t in trial_results if t.get("exception")]
-        # DNS candidates become harness errors only when corroborated (another candidate, or a
-        # fresh probe after the run); the rest stay the model's outcome with a note.
-        attribute_dns_failures(trial_results, include_names)
-        # Harness errors (the module docstring): an exception outside the model's control, or a
-        # corroborated DNS failure in the verifier's package installs. Never the model's
-        # outcome: left out of the score, counted and named.
+        if is_tb21:
+            attribute_dns_failures(trial_results, include_names)
+        else:
+            attribute_dns_failures(
+                trial_results, include_names, suite_name=suite,
+                dataset=spec.dataset_name, docs_url=docs_url, dataset_path=local_dir)
         harness_trials = sorted((t for t in trial_results if t.get("harness_error")),
                                 key=lambda t: str(t.get("trial_name")))
         exc_trials = [t for t in harness_trials if t["harness_error"] == "exception"]
@@ -1930,34 +2065,28 @@ def run_terminal_bench(
         dns_hosts = sorted({h for t in dns_trials for h in t.get("dns_failure_hosts") or ()})
         if trial_errors:
             logger.warning(
-                "[terminal_bench] %d/%d trials raised: %s. %d of them failed outside the model's "
+                "[%s] %d/%d trials raised: %s. %d of them failed outside the model's "
                 "control (harness errors, left out of the score); the others are the model's "
                 "outcome (its budget or context ran out, or its verifier ran without a reward).",
-                len(trial_errors), len(trial_results),
+                suite, len(trial_errors), len(trial_results),
                 ", ".join(f"{t['trial_name']}={t['exception']}" for t in trial_errors),
                 len(exc_trials))
         if dns_trials:
             logger.warning(
-                "[terminal_bench] %d/%d trials lost to DNS failures in the verifier's package "
-                "installs (%s): harness errors, left out of the score.", len(dns_trials),
+                "[%s] %d/%d trials lost to DNS failures in the verifier's package "
+                "installs (%s): harness errors, left out of the score.", suite, len(dns_trials),
                 len(trial_results), ", ".join(dns_hosts))
         _JOBS_DIR_OK[tmp_dir] = (bool(trial_results) and not parse_failures
                                  and not trial_errors and not harness_trials)
         if trial_results:
-            # by task, then trial: attempt_idx, sample_key, is_correct, scoring_excluded
             sample_traces = annotate_trials(trial_results)
             total = len(trial_results) - len(harness_trials)
             correct = sum(1 for t in trial_results if t.get("passed"))
         elif job_stats:
             total, correct = _job_stats_totals(job_stats)
 
-        # `measured_total` is what Harbor actually produced; it drives the "nothing was measured"
-        # hard-error below. A trial whose result.json could not be read (parse_failures) and each
-        # expected trial Harbor wrote no result for (the selected tasks, or in a full run the
-        # pinned dataset's FULL_TASK_COUNT tasks, x k, less the trials found) are harness errors
-        # too: counted and named, never scored as the model's 0 (so neither is in `total`).
         measured_total = len(trial_results) if trial_results else total
-        expected_tasks = shard_size if include_names is not None else FULL_TASK_COUNT
+        expected_tasks = shard_size if include_names is not None else expected_full_tasks
         missing_tasks = 0
         if trial_results:
             missing_tasks = max(0, expected_tasks * n_trials - len(trial_results)
@@ -1966,68 +2095,58 @@ def run_terminal_bench(
         noted = [t for t in trial_results if t.get("exception_note")]
         if noted:
             logger.warning(
-                "[terminal_bench] %d trial(s) raised an exception while the agent ran that is not "
+                "[%s] %d trial(s) raised an exception while the agent ran that is not "
                 "a known harness failure (%s): they stay the model's outcome (no reward, 0).",
-                len(noted), ", ".join(f"{t['trial_name']}={t['exception']}" for t in noted))
+                suite, len(noted), ", ".join(f"{t['trial_name']}={t['exception']}" for t in noted))
         if parse_failures or missing_tasks:
             logger.warning(
-                "[terminal_bench] %d trial result(s) could not be read and %d of the %d "
+                "[%s] %d trial result(s) could not be read and %d of the %d "
                 "expected trial(s) have no result: harness errors, left out of the score (see "
-                "%s).", len(parse_failures), missing_tasks, expected_tasks * n_trials, DOCS_URL)
+                "%s).", suite, len(parse_failures), missing_tasks, expected_tasks * n_trials,
+                docs_url)
         accuracy = (correct / total * 100.0) if total > 0 else 0.0
         duration = time.time() - start_time
-        # A timed-out trial says nothing about WHY on its own, and the turn cap below was
-        # sized on one particular deployment. Derive what this endpoint actually did -
-        # tokens the agent generated over the time it spent waiting on the model - and turn
-        # it into the number that decides whether the run was ever winnable: how many turns
-        # fit in the shortest agent budget. On slower hardware that number collapses, and a
-        # collapsed turn budget is the explanation a bare `AgentTimeoutError` withholds.
         stuck = [t for t in trial_results if t.get("livelocked")]
         if stuck:
             logger.warning(
-                "[terminal_bench] %d/%d trials LIVELOCKED on the output cap: a turn hit "
+                "[%s] %d/%d trials LIVELOCKED on the output cap: a turn hit "
                 "max_tokens=%s, could not be salvaged, and was re-asked (worst run: %d "
                 "consecutive truncations with no step recorded). These trials measure the "
                 "opt-in cap, not the model. Raise or unset GBENCH_TB_TURN_MAX_TOKENS, or set "
                 "GBENCH_TB_PARSER=xml - the canonical 'json' parser cannot salvage a truncated "
                 "turn. Affected: %s",
-                len(stuck), len(trial_results), turn_cap,
+                suite, len(stuck), len(trial_results), turn_cap,
                 max(t.get("longest_truncation_run") or 0 for t in stuck),
                 ", ".join(t["trial_name"] for t in stuck))
         budget_report = _turn_budget_report(trial_results, turn_cap, enable_thinking)
         if budget_report and (budget_report.get("turns_in_shortest_budget") or 99) < 10:
             logger.warning(
-                "[terminal_bench] this endpoint decodes at ~%.0f tok/s, so a %d-token turn "
+                "[%s] this endpoint decodes at ~%.0f tok/s, so a %d-token turn "
                 "costs ~%.0fs and only ~%d turns fit the shortest task's agent budget "
                 "(%ds). Terminus needs more than that, so timeouts here are a SIZING "
                 "result, not a model result (GBENCH_TB_TURN_MAX_TOKENS and "
                 "GBENCH_TB_TIMEOUT_MULTIPLIER are opt-in deviations, named in "
                 "leaderboard_comparable_reason).",
-                budget_report["observed_tok_s"], turn_cap,
+                suite, budget_report["observed_tok_s"], turn_cap,
                 budget_report["seconds_per_turn"],
                 budget_report["turns_in_shortest_budget"],
                 budget_report["shortest_agent_budget_s"])
 
-        # Zero trials means nothing was measured -> hard-error (no-skip/no-partial), never a
-        # fabricated 0.0 row. Previously this returned status:"failed" accuracy:0.0, which cli.py
-        # still renders as a measured number. Keyed on `measured_total` (what Harbor produced), not
-        # the shard-adjusted denominator, so a sharded run whose tasks all vanished still hard-errors.
         if measured_total == 0:
             tail = (full_output.strip() or
                     ("Harbor CLI produced no trials" if proc.returncode == 0
                      else f"Harbor CLI exited {proc.returncode}"))
             raise infra_required(
-                "terminal_bench",
+                suite,
                 f"the Harbor harness produced zero parseable trials so nothing was measured "
                 f"(returncode={proc.returncode}). Tail: {tail[-800:]}",
-                DOCS_URL)
+                docs_url)
         unread = (f"; {len(parse_failures)} more trial result(s) could not be read"
                   if parse_failures else "")
         if harness_trials and len(harness_trials) == measured_total:
-            # Every trial is a harness error: the score is withheld, never reported as 0.
             if not exc_trials:
                 raise infra_required(
-                    "terminal_bench",
+                    suite,
                     f"every one of the {measured_total} trial(s) lost its verifier to a DNS "
                     f"failure: the task containers could not resolve {', '.join(dns_hosts)} "
                     "while the verifier installed its test tools, so no trial was scored (a "
@@ -2035,33 +2154,28 @@ def run_terminal_bench(
                     "host's docker networks: on GCE the VPC DNS resolver is 169.254.169.254, and "
                     "the metadata server rule must spare port 53 (see "
                     "docs/evals/toolchains.md#cloud-vms-the-metadata-server)" + unread + ".",
-                    DOCS_URL)
+                    docs_url)
             kinds = sorted({t["exception"] for t in exc_trials if t.get("exception")})
             first = exc_trials[0].get("harness_error_reason") or ""
             raise infra_required(
-                "terminal_bench",
+                suite,
                 f"every one of the {measured_total} trial(s) failed outside the model's control, "
                 f"so no trial was scored (harness errors, not the model's outcome): "
                 f"{len(exc_trials)} raised {', '.join(kinds)} (e.g. {first[:300]})"
                 + (f", and {len(dns_trials)} lost their verifier to a DNS failure "
                    f"({', '.join(dns_hosts)})" if dns_trials else "")
                 + unread + ". Check Docker, the task images and that the model endpoint answers; "
-                "Harbor's logs are kept in the jobs dir.", DOCS_URL)
+                "Harbor's logs are kept in the jobs dir.", docs_url)
 
-        # leaderboard_comparable honesty. The defaults are the TB2.1 leaderboard's settings (its
-        # trials per task included); a run is comparable ONLY when every opt-in knob is at its
-        # canonical value AND the full task set ran AND no trials were lost to parse/harness
-        # errors. A partial shard's reason is base.SHARD_REASON (added below).
         tmult = float(tmult_arg)
-        # The settings that differ from the leaderboard's (the same on every shard of a run) ...
-        settings: List[str] = []
+        settings: List[str] = list(spec.extra_comparability_reasons)
         if limit:
             settings.append(f"subset run (--eval-limit {limit})")
         if official.get("temperature_matches_official") is False:
             origin = ("the no-think rule" if temperature_source == "default"
                       else temperature_source.split(':', 1)[-1])
-            settings.append(f"agent temperature {temperature} set by {origin} (the TB2.1 "
-                            "leaderboard runs terminus-2 at temperature 1)")
+            settings.append(f"agent temperature {temperature} set by {origin} ("
+                            f"{spec.leaderboard_temp_note})")
         if tmult != 1.0:
             settings.append(f"agent-timeout-multiplier={tmult} (GBENCH_TB_TIMEOUT_MULTIPLIER; the "
                             "leaderboard requires 1.0)")
@@ -2076,88 +2190,62 @@ def run_terminal_bench(
                             f"({', '.join(sorted(thread_env))}) injected into the agent's shell and "
                             "the verifier's environment (GBENCH_TB_CONTAINER_THREADS; the "
                             "leaderboard requires no resource overrides)")
-        if n_trials < TERMINAL_BENCH_TRIALS:
-            settings.append(f"{n_trials} trial(s) per task (the TB2.1 leaderboard requires at "
-                            f"least {TERMINAL_BENCH_TRIALS})")
-        # ... and the harness errors (merge_shards recomputes these over the shards' union).
+        if n_trials < spec.default_trials:
+            settings.append(f"{n_trials} trial(s) per task (the protocol requires at "
+                            f"least {spec.default_trials})")
         noncanon = settings + harness_error_reasons(
             parse=len(parse_failures), missing=missing_tasks, expected_tasks=expected_tasks,
             n_trials=n_trials, returncode=harbor_rc, exc=len(exc_trials), dns=len(dns_trials))
 
         result = {
             "benchmark_type": "eval",
-            "eval_name": "terminal_bench",
+            "eval_name": suite,
             "model_name": model_name,
             "eval_limit_plan": workload,
             "thinking": enable_thinking,
             "total_questions": total,
-            # the scored trials (harness errors are not in total_questions): Effective N
             "effective_n": total,
             "correct_answers": correct,
             "failed_requests": len(harness_trials) + len(parse_failures) + missing_tasks,
-            # trials per task (Harbor -k) and avg@k / pass@k / pass^k over the tasks
             "attempts": attempts_report(sample_traces, attempts_requested, n_trials,
                                         trials_source),
             "accuracy": round(accuracy, 2),
-            # per task category (task.toml [metadata] from Harbor's task cache), scored trials
             "category_accuracy": category_accuracy(sample_traces),
             "sample_traces": sample_traces,
             "turn_budget": budget_report,
             "temperature": temperature,
             "temperature_source": temperature_source,
-            # Selection transparency: the shard identity (base.shard_identity, when a shard was
-            # set), the tasks named to Harbor (None: the whole dataset), and `is_full`, True only
-            # when the entire canonical task set was requested (no shard, no limit).
-            # `total_questions` above counts the scored trials.
             **shard_identity(shard_spec),
             "selected_tasks": include_names,
             "is_full": not shard and not limit,
             "agent_parser": parser_name,
             "container_threads": int(thread_env.get("OMP_NUM_THREADS", 0)) or None,
-            # The harness and dataset version the run executed (Harbor HARBOR_VERSION in the
-            # harness image the prerequisite check verified; the dataset pinned to the
-            # leaderboard's content hash).
             "harbor_version": HARBOR_VERSION,
             "harness_image": harness_image,
-            # Harbor's PostHog usage events, off in every harness container (_FORCED_ENV).
             "harness_telemetry": dict(HARNESS_TELEMETRY),
-            "dataset": DEFAULT_DATASET,
-            "dataset_ref": DATASET_REF,
+            "dataset": spec.dataset_name,
+            "dataset_ref": spec.dataset_ref,
             "agent": agent_name,
             "agent_timeout_multiplier": tmult,
             "turn_max_tokens": turn_cap or None,
-            # the request timeout and retries of the agent's LiteLLM calls (no 600 s default)
             "model_client_timeout": client_timeout,
             "official_sampling": official,
             "max_output_tokens_note": tokens_note,
             "salvage_patch": terminus_salvage_patch.enabled(),
-            # A run that lost trials to parse/harness errors is a partial measurement, not a clean
-            # score - surface it so it is never read as complete.
             "parse_failures": len(parse_failures),
-            # Every trial that recorded a Harbor exception, the model's outcome ones included.
             "trial_errors": len(trial_errors),
             "trial_exceptions": dict(sorted(collections.Counter(
                 str(t["exception"]) for t in trial_errors).items())),
-            # Exceptions raised while the agent ran that are not a known harness failure: the
-            # model's outcome (exception_note on the trial), counted by type.
             "exceptions_kept_as_model_outcome": dict(sorted(collections.Counter(
                 str(t["exception"]) for t in noted).items())),
-            # Harness errors (an exception outside the model's control, a corroborated DNS
-            # failure in the verifier's package installs, an unreadable trial result, a selected
-            # task without a trial): counted and named, never scored.
             "harness_errors": {k: v for k, v in (("exception", len(exc_trials)),
                                                  ("dns", len(dns_trials)),
                                                  ("parse", len(parse_failures)),
                                                  ("missing", missing_tasks)) if v},
             "harness_error_trials": sorted(t["trial_name"] for t in harness_trials),
-            # the trials the run was to produce: the selected tasks (the pinned dataset's
-            # FULL_TASK_COUNT in a full run) x k; `missing` counts those without a result
             "expected_trials": expected_tasks * n_trials,
-            # Harbor's exit status: anything but 0 means its process failed (Harbor exits 0 after
-            # a completed job whatever its trials' outcomes), named in the reasons below
             "harbor_returncode": harbor_rc,
             "partial": bool(parse_failures or harness_trials or missing_tasks),
-            # the settings that differ from the leaderboard's, without the harness-error reasons
             "setting_deviations": settings,
             "leaderboard_comparable": not noncanon,
             "leaderboard_comparable_reason": "; ".join(noncanon) or "full canonical run",
@@ -2165,23 +2253,19 @@ def run_terminal_bench(
                                                    or missing_tasks
                                                    or harbor_rc not in (0, None))
                        else "success"),
-            # the harness errors, then (informational, status unchanged) the exceptions kept as
-            # the model's outcome
             "status_reason": _with_note(harness_status_reason(
                 exc=len(exc_trials), dns=len(dns_trials), parse=len(parse_failures),
                 missing=missing_tasks, expected_trials=expected_tasks * n_trials,
                 returncode=harbor_rc), model_outcome_exceptions_note(dict(collections.Counter(
                     str(t["exception"]) for t in noted)))),
-            # Harbor's retries of a trial that raised (the leaderboard's retry.max_retries)
             "trial_max_retries": TRIAL_MAX_RETRIES,
-            # the run's tasks in gbench's Harbor cache before the run, and the task images pulled
-            # on this host with the user's registry login before Harbor started
             "dataset_cache": dataset_cache,
             "task_image_prepull": prepull,
             "duration_s": round(duration, 2),
-            # the relay that added the endpoint key (None: the endpoint has no key)
             "model_endpoint_relay": relay.record() if relay is not None else None,
         }
+        for k_extra, v_extra in spec.extra_result_fields:
+            result[k_extra] = v_extra
         if shard_spec is not None and shard_spec.partial:
             if not noncanon:
                 result["leaderboard_comparable_reason"] = ""
@@ -2233,26 +2317,21 @@ def _setting_reasons(result: Dict[str, Any]) -> List[str]:
     return out
 
 
-def merge_shards(results: List[Dict[str, Any]]) -> Dict[str, Any]:
-    """The merged result of the shards of one terminal_bench run (gbench --merge).
-
-    The trials of every shard (sample_traces, one per trial name) are re-counted as the run
-    counts them: `accuracy` = passed / scored trials (harness errors left out), `attempts`
-    (avg@k / pass@k / pass^k over the tasks) and `category_accuracy` over the union; the harness
-    errors are summed per kind (`harness_errors`: exception and dns from the traces, parse and
-    missing from each shard's counts; `harness_error_trials`, `failed_requests`, `trial_errors`,
-    `trial_exceptions`, `exceptions_kept_as_model_outcome`, `expected_trials`); `selected_tasks`
-    is the union of the shards' selections and `is_full` says whether it is the whole pinned
-    dataset. The comparability reasons are the shards' setting deviations plus the union's
-    harness errors (each shard's non-zero Harbor exit named with its shard); the shard and
-    empty-shard reasons are dropped. Node-specific records are kept per shard
-    (`duration_s_by_shard`, `turn_budget_by_shard`, `model_endpoint_relay_by_shard`)."""
+def merge_harbor_shards(results: List[Dict[str, Any]], *,
+                        suite_name: str = "terminal_bench",
+                        full_task_count: Optional[int] = None,
+                        default_trials: Optional[int] = None) -> Dict[str, Any]:
+    """The merged result of the shards of one Harbor suite run (gbench --merge)."""
+    if full_task_count is None:
+        full_task_count = FULL_TASK_COUNT
+    if default_trials is None:
+        default_trials = TERMINAL_BENCH_TRIALS
     from ...merge import MergeError
     union: Dict[str, Dict[str, Any]] = {}
     for r in results:
         traces = r.get("sample_traces")
         if not isinstance(traces, list):
-            raise MergeError("terminal_bench: a shard carries no trial traces (sample_traces)")
+            raise MergeError(f"{suite_name}: a shard carries no trial traces (sample_traces)")
         for t in traces:
             if not isinstance(t, dict):
                 continue
@@ -2269,7 +2348,7 @@ def merge_shards(results: List[Dict[str, Any]]) -> Dict[str, Any]:
     total = len(traces) - len(harness)
     correct = sum(1 for t in traces if t.get("passed") and not t.get("harness_error"))
     attempts = first.get("attempts") or {}
-    k = int(attempts.get("attempts_per_sample") or TERMINAL_BENCH_TRIALS)
+    k = int(attempts.get("attempts_per_sample") or default_trials)
     selected = sorted({str(n) for r in results for n in (r.get("selected_tasks") or [])})
     expected = sum(int(r.get("expected_trials") or 0) for r in results) or len(selected) * k
     failed_exits = [(str(r.get("shard") or "?"), r.get("harbor_returncode")) for r in results
@@ -2281,11 +2360,11 @@ def merge_shards(results: List[Dict[str, Any]]) -> Dict[str, Any]:
             if s not in settings:
                 settings.append(s)
     limited = any(s.startswith("subset run") for s in settings)
-    is_full = not limited and len(selected) >= FULL_TASK_COUNT
+    is_full = not limited and len(selected) >= full_task_count
     kept = list(settings)
     if not is_full and not limited:
         kept.append(f"the merged shards hold {len(selected)} tasks, not the full "
-                    f"{FULL_TASK_COUNT}")
+                    f"{full_task_count}")
     kept += harness_error_reasons(parse=parse, missing=missing, expected_tasks=len(selected),
                                   n_trials=k, returncode=None, exc=exc, dns=dns)
     kept += [f"shard {label}: {harbor_exit_reason(rc)}" for label, rc in failed_exits]
@@ -2302,10 +2381,8 @@ def merge_shards(results: List[Dict[str, Any]]) -> Dict[str, Any]:
             "harness errors, left out of the score: " + exits)
     kept_as_model = _counter_sum([r.get("exceptions_kept_as_model_outcome") for r in results])
     status_reason = _with_note(status_reason, model_outcome_exceptions_note(kept_as_model))
-    # Each node builds its own harness image: one record per shard, and the common one only when
-    # every shard's image carries the same Harbor release and lock commit.
     images = {str(r.get("shard") or "?"): r.get("harness_image") for r in ran}
-    labels = {json.dumps({k: (img or {}).get(k) for k in ("harbor", "lock")}, sort_keys=True)
+    labels = {json.dumps({k_img: (img or {}).get(k_img) for k_img in ("harbor", "lock")}, sort_keys=True)
               for img in images.values()}
     common_image = (dict(first.get("harness_image") or {}, id=None)
                     if len(labels) == 1 and first.get("harness_image") else None)
@@ -2358,6 +2435,17 @@ def merge_shards(results: List[Dict[str, Any]]) -> Dict[str, Any]:
         "model_endpoint_relay_by_shard": {str(r.get("shard") or "?"): r.get("model_endpoint_relay")
                                           for r in ran},
     })
+    if any(r.get("judge_relay") is not None for r in ran):
+        merged["judge_relay"] = None
+        merged["judge_relay_by_shard"] = {str(r.get("shard") or "?"): r.get("judge_relay")
+                                          for r in ran}
     if merged["accuracy"] is None:
         merged["accuracy_withheld_reason"] = "no trial of any shard was scored"
     return merged
+
+
+def merge_shards(results: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """The merged result of the shards of one terminal_bench run (gbench --merge)."""
+    return merge_harbor_shards(
+        results, suite_name="terminal_bench",
+        full_task_count=FULL_TASK_COUNT, default_trials=TERMINAL_BENCH_TRIALS)

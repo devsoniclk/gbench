@@ -40,6 +40,7 @@ from .bigcodebench import run_bigcodebench
 from .browsecomp import run_browsecomp
 from .bundled_detection import run_bundled_detection
 from .causalbench import run_causalbench
+from .chartography import run_chartography
 from .chartqa import run_chartqa
 from .charxiv import run_charxiv
 from .cimemories import run_cimemories
@@ -100,6 +101,7 @@ from .seal_tools import run_seal_tools
 from .simpleqa import run_simpleqa
 from .skillsbench import run_skillsbench
 from .spider2 import run_spider2
+from .swe_atlas_qna import run_swe_atlas_qna
 from .swe_bench_live import run_swe_bench_live
 from .swe_bench_multilingual import run_swe_bench_multilingual
 from .swe_bench_pro import run_swe_bench_pro
@@ -108,6 +110,8 @@ from .t_eval import run_t_eval
 from .tau2 import run_tau2
 from .tau3 import run_tau3
 from .terminal_bench import run_terminal_bench
+from .terminal_bench_4 import run_terminal_bench_4
+from .terminal_bench_science import run_terminal_bench_science
 from .textvqa import run_textvqa
 from .toolbench import run_toolbench
 from .ui_control_osworld import run_ui_control_osworld
@@ -131,6 +135,7 @@ SUITES = {
     "browsecomp": run_browsecomp,
     "bundled_detection": run_bundled_detection,
     "causalbench": run_causalbench,
+    "chartography": run_chartography,
     "chartqa": run_chartqa,
     "charxiv": run_charxiv,
     "cimemories": run_cimemories,
@@ -191,6 +196,7 @@ SUITES = {
     "simpleqa": run_simpleqa,
     "skillsbench": run_skillsbench,
     "spider2": run_spider2,
+    "swe_atlas_qna": run_swe_atlas_qna,
     "swe_bench_live": run_swe_bench_live,
     "swe_bench_multilingual": run_swe_bench_multilingual,
     "swe_bench_pro": run_swe_bench_pro,
@@ -199,6 +205,8 @@ SUITES = {
     "tau2": run_tau2,
     "tau3": run_tau3,
     "terminal_bench": run_terminal_bench,
+    "terminal_bench_4": run_terminal_bench_4,
+    "terminal_bench_science": run_terminal_bench_science,
     "textvqa": run_textvqa,
     "toolbench": run_toolbench,
     "ui_control_osworld": run_ui_control_osworld,
@@ -226,7 +234,8 @@ TOOL_CALLING_SUITES = frozenset({
 #: selected suite is one of these (and always checks an explicit --sandboxes, which plugins may
 #: honor too); every other suite's --batch-sizes value is HTTP concurrency and is not guarded.
 SANDBOXED_SUITES = frozenset({
-    "terminal_bench", "putnam_formal", "swe_bench_live", "aider_polyglot", "copilot_bench_swe",
+    "terminal_bench", "terminal_bench_4", "terminal_bench_science", "swe_atlas_qna",
+    "chartography", "putnam_formal", "swe_bench_live", "aider_polyglot", "copilot_bench_swe",
     "swe_bench_multilingual", "bigcodebench", "mobilegym", "mobilegym_pp", "multipl_e", "spider2",
     "multi_swe_bench", "ojbench", "swe_bench_pro", "swe_lancer", "tau2", "tau3", "skillsbench",
     "wildclawbench", "codeforces", "lcb", "scicode",
@@ -290,6 +299,7 @@ __all__ = [
     "run_browsecomp",
     "run_bundled_detection",
     "run_causalbench",
+    "run_chartography",
     "run_chartqa",
     "run_charxiv",
     "run_cimemories",
@@ -350,6 +360,7 @@ __all__ = [
     "run_simpleqa",
     "run_skillsbench",
     "run_spider2",
+    "run_swe_atlas_qna",
     "run_swe_bench_live",
     "run_swe_bench_multilingual",
     "run_swe_bench_pro",
@@ -358,6 +369,8 @@ __all__ = [
     "run_tau2",
     "run_tau3",
     "run_terminal_bench",
+    "run_terminal_bench_4",
+    "run_terminal_bench_science",
     "run_textvqa",
     "run_toolbench",
     "run_ui_control_osworld",

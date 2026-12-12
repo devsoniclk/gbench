@@ -135,6 +135,7 @@ BUILTIN_PILLARS = [
             "multipl_e",
             "ojbench",
             "scicode",
+            "swe_atlas_qna",
             "swe_bench_live",
             "swe_bench_multilingual",
             "swe_bench_pro",
@@ -181,6 +182,8 @@ BUILTIN_PILLARS = [
             "tau2",
             "tau3",
             "terminal_bench",
+            "terminal_bench_4",
+            "terminal_bench_science",
             "toolbench",
             "ui_control_osworld",
             "wildclawbench",
@@ -190,6 +193,7 @@ BUILTIN_PILLARS = [
         "6. MULTIMODAL VISION & GROUNDING",
         [
             "bundled_detection",
+            "chartography",
             "chartqa",
             "charxiv",
             "coco_caption",
@@ -211,7 +215,7 @@ BUILTIN_PILLARS = [
 #: or change the host. Naming one (`--evals ui_control_osworld`) runs it, and it
 #: hard-errors infra_required naming whatever is missing. They stay in BUILTIN_PILLARS for --list
 #: and the summary tables.
-NAMED_ONLY_SUITES = ("swe_lancer", "ui_control_osworld")
+NAMED_ONLY_SUITES = ("chartography", "swe_lancer", "ui_control_osworld")
 
 
 def builtin_all_suites() -> List[str]:

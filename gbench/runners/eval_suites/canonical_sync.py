@@ -4318,6 +4318,76 @@ CANONICAL_SYNC: Dict[str, Dict[str, Any]] = {
                    "daemon socket the docker CLI uses (DOCKER_HOST / docker context; a non-unix "
                    "endpoint is infra_required)"),
     },
+    "terminal_bench_4": {
+        "synced": "2026-12-12",
+        "dataset": "terminal-bench/terminal-bench",
+        "upstream": "Harbor framework (Terminal-Bench 4 v4.1.0)",
+        "revision": ("sha256:5881c1b1c74a96f07baef00a7c869e09802704bc0dc912c870e7acccc11440da "
+                     "(terminal-bench/terminal-bench v4.1.0 / 4.0.0 on Harbor Hub, 66 tasks; "
+                     "opt-in CPU-only GBENCH_TB4_CPU_ONLY=1 selects "
+                     "terminal-bench/terminal-bench-cpu-only@"
+                     "sha256:ff571d9450cd190a7c4b3b5e0d53cb287943c3de493a3c443efceeaf2c7a7a73, "
+                     "63 tasks); harness Harbor 0.28.0 in gbench-terminal-bench:harbor-0.28.0"),
+        "method": ("delegated to Harbor 0.28.0 Docker sandboxes via terminal_bench.run_harbor_suite "
+                   "on the pinned gbench-terminal-bench:harbor-0.28.0 image (HARBOR_TELEMETRY=0, "
+                   "EndpointRelay on 127.0.0.1, metadata server gate, dataset cache & task image "
+                   "pre-pull, deterministic --shard/--eval-limit via --include-task-name); 5 trials "
+                   "per task (SUBMIT.md minimum), Terminus-2 temperature 1.0, json parser, no "
+                   "max_tokens; deterministic per-task verifiers; GBENCH_TB4_CPU_ONLY=1 switches "
+                   "to the 63-task CPU-only package and marks leaderboard_comparable=False"),
+    },
+    "terminal_bench_science": {
+        "synced": "2026-12-12",
+        "dataset": "terminal-bench-science/terminal-bench-science",
+        "upstream": "Harbor framework (harbor-framework/terminal-bench-science v0.1.0)",
+        "revision": ("sha256:91531bf50016a7c64f6cc60794a17c64c6b2c14858a8ae0de39ca16f2abd611a "
+                     "(terminal-bench-science/terminal-bench-science 0.1.0 / v0.1 on Harbor Hub, "
+                     "70 tasks, Zenodo DOI 10.5281/zenodo.22110254); harness Harbor 0.28.0 in "
+                     "gbench-terminal-bench:harbor-0.28.0"),
+        "method": ("delegated to Harbor 0.28.0 Docker sandboxes via terminal_bench.run_harbor_suite "
+                   "on the pinned gbench-terminal-bench:harbor-0.28.0 image (HARBOR_TELEMETRY=0, "
+                   "EndpointRelay on 127.0.0.1, metadata server gate, dataset cache & task image "
+                   "pre-pull, deterministic --shard/--eval-limit via --include-task-name); 5 trials "
+                   "per task, Terminus-2 temperature 1.0, json parser, no max_tokens; deterministic "
+                   "per-task scientific computing verifiers"),
+    },
+    "swe_atlas_qna": {
+        "synced": "2026-12-12",
+        "dataset": "scale-ai/swe-atlas-qna",
+        "upstream": "Scale AI SWE-Atlas QnA (scaleapi/SWE-Atlas)",
+        "revision": ("sha256:0e26bc0313ae2fc6f912b67b928e648c7f20d17d91f765f702a93042ce5be0e4 "
+                     "(scale-ai/swe-atlas-qna 1.0.0 / latest on Harbor Hub, 124 tasks; opt-in "
+                     "GBENCH_SWE_ATLAS_DATASET_DIR mounts local v1.1 data/qa from "
+                     "scaleapi/SWE-Atlas@b3cdddf44414c0ccca50c6e89fe978bb4d844d26); harness Harbor "
+                     "0.28.0 in gbench-terminal-bench:harbor-0.28.0"),
+        "method": ("delegated to Harbor 0.28.0 Docker sandboxes via terminal_bench.run_harbor_suite "
+                   "on gbench-terminal-bench:harbor-0.28.0; 3 trials per task (scaleapi/SWE-Atlas "
+                   "protocol), Terminus-2 temperature 1.0, json parser, no max_tokens; rubric judge "
+                   "verifier wired via host-side gemini_relay.GeminiRelay on Docker bridge gateway "
+                   "(--verifier-env JUDGE_API_KEY=<placeholder>, JUDGE_BASE_URL, JUDGE_MODEL, "
+                   "JUDGE_VOTES=3; real Gemini key never enters container); marked "
+                   "leaderboard_comparable=False (Gemini judge & Terminus-2 vs upstream "
+                   "openai/gpt-6.1-sol judge & Claude Code/Codex scaffolds)"),
+    },
+    "chartography": {
+        "synced": "2026-12-12",
+        "dataset": "surgeai/Chartography-v1.1",
+        "upstream": "Surge AI Chartography (surgeai/Chartography-v1.1)",
+        "revision": ("af22460580c2e04317a5c0050893d80d4078b936 (Surge AI Chartography v1.1 Harbor "
+                     "format, 100 tasks; full dataset private/provisioned locally via "
+                     "GBENCH_CHARTOGRAPHY_DATASET_DIR; 2 public sample tasks on HuggingFace); "
+                     "harness Harbor 0.28.0 in gbench-terminal-bench:harbor-0.28.0"),
+        "method": ("registered in NAMED_ONLY_SUITES (runs via --evals chartography, omitted from "
+                   "--evals all); delegated to Harbor 0.28.0 Docker sandboxes via "
+                   "terminal_bench.run_harbor_suite with -p <GBENCH_CHARTOGRAPHY_DATASET_DIR> "
+                   "mounted read-only; fails closed (infra_required) when unset, missing, or <100 "
+                   "tasks unless GBENCH_CHARTOGRAPHY_ALLOW_SAMPLE=1 (marks "
+                   "leaderboard_comparable=False); 1 trial per task, Terminus-2 temperature 1.0, "
+                   "json parser, no max_tokens; harbor-rewardkit==0.1.7 Gemini judge wired via "
+                   "host-side gemini_relay.GeminiRelay on Docker bridge gateway (--verifier-env "
+                   "GEMINI_API_KEY=<placeholder>, GEMINI_API_BASE, REWARDKIT_JUDGE=gemini/<model>; "
+                   "real Gemini key never enters container)"),
+    },
     "swe_lancer": {
         "synced": "2026-10-09",
         "upstream": ("github.com/openai/frontier-evals project/swelancer (SWE-Lancer's current "
@@ -4694,8 +4764,8 @@ _INFRA_MODULES = frozenset({"__init__", "canonical_sync", "loader"})
 VERDICT_PRESERVING: Dict[str, Dict[str, str]] = {
     'acebench': {"code_fp": '8877be3eaf780809',
         "reason": 'packaging path move only: moved to gbench/third_party/eval_suites with LICENSE; no request or score changes'},
-    'base': {"code_fp": 'fd6f12a21067598b',
-        "reason": 'infra and throughput only: decode_generated_token_ids prefers the local tokenizer before /detokenize, judge_generate_cascade_detailed rotates multi-key GEMINI_API_KEYS on HTTP 429/401/403 with per-(key, model) cooldowns to prevent JUDGE_OUTAGE bursts, and _run_suite_async supports live pool concurrency rebalancing via _DynamicSemaphore and GBENCH_POOL_CONCURRENCY_FILE; no prompt, sampling, judge config, or scoring verdict changes'},
+    'base': {"code_fp": '8e23d08d2dec8657',
+        "reason": 'registration only: added terminal_bench_4, terminal_bench_science, swe_atlas_qna, and chartography to ENDPOINT_REJECTION_ATTRIBUTION and RUN_SHAPING_SUITE_ENV; no existing suite request, sampling, or scoring verdict changes'},
     'beam_128k': {"code_fp": 'd81703aef5ab872a',
         "reason": 'packaging path move only: _json_repair_vendor moved verbatim to gbench/third_party/_json_repair_vendor; no request or score changes'},
     'bfcl_v4_agentic': {"code_fp": '971ad5c13f75e7cc',
@@ -4720,8 +4790,8 @@ VERDICT_PRESERVING: Dict[str, Dict[str, str]] = {
         "reason": 'packaging path move only: moved to gbench/third_party/eval_suites with LICENSE; no request or score changes'},
     'spider2': {"code_fp": 'ecb94de7e567ce47',
         "reason": "reporting only: leaderboard_comparable_reason names the --eval-limit subset and replies cut off by the run's token budget (record_budget_cutoffs); no request or score changes"},
-    'swe_agentic': {"code_fp": '199c496c59f6ce3b',
-        "reason": "run_agentic words a cut-off turn as cut at the run's max_tokens when it sent one; no request or score changes"},
+    'swe_agentic': {"code_fp": 'af093d6bf419f1db',
+        "reason": 'registration only: added terminal_bench_4, terminal_bench_science, swe_atlas_qna, and chartography to AGENT_MAX_TOKENS_SUITES; no existing suite request or score changes'},
     'swe_bench_live': {"code_fp": 'af477cc386ceecce',
         "reason": 'run_tab_schedule submits the tab lanes inside its stop handling (a signal arriving during submission ends in TabScheduleStopped naming the tabs, not a bare SystemExit); a stopped suite has no score either way, no request, grading or score changes'},
     'swebench_common': {"code_fp": 'c1f99e628860711b',
@@ -4734,6 +4804,8 @@ VERDICT_PRESERVING: Dict[str, Dict[str, str]] = {
         "reason": "base image pin only: docker/tau2.Dockerfile's FROM python:3.12-slim is pinned by digest (sha256:78387bc3881b), the base the built gbench-tau2:b7ea9074 image already sits on (its layers start with that base's); nothing else in the build, and no request, harness step or score, changes"},
     'tau_common': {"code_fp": '84398b7dfe65ade8',
         "reason": 'docker/tau2_srt/package-lock.json in build context; no request, harness step or score changes'},
+    'terminal_bench': {"code_fp": '48528ace89c70a03',
+        "reason": 'parameterized HarborSuiteSpec / run_harbor_suite / merge_harbor_shards for new Harbor 0.28.0 suites (terminal_bench_4, terminal_bench_science, swe_atlas_qna, chartography) with local -p dataset mount and --verifier-env forwarding; terminal_bench (TB2.1) behavior, command, dataset, and scoring are unchanged'},
     'wildclawbench': {"code_fp": '4d52c606065d1020',
         "reason": 'record workdir JSONL files before flushing final HTTP response bytes in proxy handler, and packaging path move to gbench/third_party/eval_suites with LICENSE; no request or score changes'},
 }
@@ -5309,7 +5381,7 @@ CODE_FP: Dict[str, str] = {
     "amc_aime": "6763dc4e600cbf8d",
     "api_bank": "dd846408ab4638b5",
     "arc_agi": "f412824285b39c16",
-    "base": "fd6f12a21067598b",
+    "base": "8e23d08d2dec8657",
     "beam_128k": "d81703aef5ab872a",
     "bfcl": "d72df2e041984d98",
     "bfcl_live": "a386bfd6bb032473",
@@ -5318,6 +5390,7 @@ CODE_FP: Dict[str, str] = {
     "browsecomp": "6670ddb28b657e0a",
     "bundled_detection": "64a51f6cf111ba04",
     "causalbench": "26cc19b6133a2997",
+    "chartography": "188497b72004cf19",
     "chartqa": "6f48631dae9d5a6f",
     "charxiv": "6d7d11d5277458a7",
     "cimemories": "8e24f80b70690ee5",
@@ -5389,7 +5462,8 @@ CODE_FP: Dict[str, str] = {
     "simpleqa": "7d614960a82d45b2",
     "skillsbench": "a9f3a9de9165d5a2",
     "spider2": "ecb94de7e567ce47",
-    "swe_agentic": "6235c964140d9a51",
+    "swe_agentic": "af093d6bf419f1db",
+    "swe_atlas_qna": "1cf04d6ec0622725",
     "swe_bench_live": "86af3916d4f8d38f",
     "swe_bench_multilingual": "589139e0b8c2e76b",
     "swe_bench_pro": "518dbd859d94ef0f",
@@ -5400,7 +5474,9 @@ CODE_FP: Dict[str, str] = {
     "tau2": "4882d354d4342707",
     "tau3": "0f5c202d0cecd0f3",
     "tau_common": "84398b7dfe65ade8",
-    "terminal_bench": "010dcfa73cf3aa7f",
+    "terminal_bench": "48528ace89c70a03",
+    "terminal_bench_4": "5f8e36af69e42ee4",
+    "terminal_bench_science": "a3a38809e9c7729c",
     "textvqa": "1b137b80e259bba7",
     "toolbench": "19e66b933a5ee91b",
     "ui_control_osworld": "a0a8cf7bf1e2a491",
@@ -5428,6 +5504,7 @@ FP_ANCHORS: Dict[str, str] = {
     "browsecomp": "f1df87c0320f3580",
     "bundled_detection": "a0c61691d28a99c6",
     "causalbench": "6bdf547466771c74",
+    "chartography": "18990bace367754f",
     "chartqa": "456b731e6fa12368",
     "charxiv": "6069d3093e4ae2c0",
     "cimemories": "bc5477fc0da1ea2d",
@@ -5500,6 +5577,7 @@ FP_ANCHORS: Dict[str, str] = {
     "skillsbench": "962e451b39044da3",
     "spider2": "dcbb6ecc32f17124",
     "swe_agentic": "11b9b68b3b48598e",
+    "swe_atlas_qna": "74c420d1ff4ac40b",
     "swe_bench_live": "f8db1ceb87c59837",
     "swe_bench_multilingual": "e374781a3a8cfcc7",
     "swe_bench_pro": "026f31701dad350d",
@@ -5511,6 +5589,8 @@ FP_ANCHORS: Dict[str, str] = {
     "tau3": "a95497cbe0902f9b",
     "tau_common": "6e073e479a631450",
     "terminal_bench": "982c728fdad1d5c3",
+    "terminal_bench_4": "9e914722c28dda63",
+    "terminal_bench_science": "e4764cabd07484b5",
     "textvqa": "a7311d0cc564cf14",
     "toolbench": "ba29cacb6086ae5b",
     "ui_control_osworld": "1834133b9901ab84",
@@ -5594,6 +5674,10 @@ DEPENDS_ON: Dict[str, List[str]] = {
     "causalbench": [
         "base", "container_guard", "limit_plan", "sampling", "sandbox", "swe_agentic",
         "swe_thread_cap", "swebench_common",
+    ],
+    "chartography": [
+        "base", "container_guard", "gemini_relay", "limit_plan", "sampling", "sandbox",
+        "swe_agentic", "swe_thread_cap", "swebench_common", "terminal_bench",
     ],
     "chartqa": [
         "base", "charxiv", "container_guard", "dataset_utils", "limit_plan", "metrics", "sampling",
@@ -5860,6 +5944,10 @@ DEPENDS_ON: Dict[str, List[str]] = {
         "base", "container_guard", "limit_plan", "sampling", "sandbox", "swe_thread_cap",
         "swebench_common",
     ],
+    "swe_atlas_qna": [
+        "base", "container_guard", "gemini_relay", "limit_plan", "sampling", "sandbox",
+        "swe_agentic", "swe_thread_cap", "swebench_common", "terminal_bench",
+    ],
     "swe_bench_live": [
         "base", "container_guard", "limit_plan", "sampling", "sandbox", "swe_agentic",
         "swe_thread_cap", "swebench_common",
@@ -5899,6 +5987,14 @@ DEPENDS_ON: Dict[str, List[str]] = {
     "terminal_bench": [
         "base", "container_guard", "limit_plan", "sampling", "sandbox", "swe_agentic",
         "swe_thread_cap", "swebench_common",
+    ],
+    "terminal_bench_4": [
+        "base", "container_guard", "limit_plan", "sampling", "sandbox", "swe_agentic",
+        "swe_thread_cap", "swebench_common", "terminal_bench",
+    ],
+    "terminal_bench_science": [
+        "base", "container_guard", "limit_plan", "sampling", "sandbox", "swe_agentic",
+        "swe_thread_cap", "swebench_common", "terminal_bench",
     ],
     "textvqa": [
         "base", "charxiv", "container_guard", "dataset_utils", "limit_plan", "metrics", "sampling",

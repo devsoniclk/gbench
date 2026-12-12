@@ -55,7 +55,10 @@ GUARD_BYPASS_ENV = "GBENCH_SKIP_CALIBRATION_GUARD"
 #: address pools: Harbor's docker compose environment per trial (terminal_bench, swe_bench_pro)
 #: and the user-defined network alcatraz creates per task (swe_lancer). N concurrent tasks need N
 #: free networks (docs/evals/docker-sandboxes.md).
-PER_TASK_NETWORK_SUITES = frozenset({"terminal_bench", "swe_bench_pro", "swe_lancer"})
+PER_TASK_NETWORK_SUITES = frozenset({
+    "terminal_bench", "terminal_bench_4", "terminal_bench_science", "swe_atlas_qna",
+    "chartography", "swe_bench_pro", "swe_lancer",
+})
 
 #: Docker's built-in default-address-pools, used when daemon.json sets none (`docker info`
 #: reports DefaultAddressPools as null): 15 /16 networks in 172.17.0.0-172.31.255.255 and 16 /20

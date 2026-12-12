@@ -1,0 +1,33 @@
+# Terminal-Bench 4 (v4.1.0) Evaluation Setup Guide
+
+> **Docker setup:** this suite runs one Docker Compose container/network per task and can exhaust the
+> Docker address pool at high `--sandboxes`. See [docker-sandboxes.md](docker-sandboxes.md)
+> for the recommended `default-address-pools` config and pre-run prune.
+
+## Overview
+`terminal_bench_4` evaluates autonomous agent execution on the **Terminal-Bench 4 (v4.1.0)** benchmark
+(66 tasks, Harbor Hub `terminal-bench/terminal-bench@sha256:5881c1b1c74a96f07baef00a7c869e09802704bc0dc912c870e7acccc11440da`).
+
+## Prerequisites
+`terminal_bench_4` reuses the exact same locally built **Harbor 0.28.0** harness image as `terminal_bench`
+(`gbench-terminal-bench:harbor-0.28.0`, see [terminal_bench.md](terminal_bench.md)):
+
+```bash
+docker build -t gbench-terminal-bench:harbor-0.28.0 -f gbench/docker/terminal_bench.Dockerfile gbench/docker
+```
+
+## Protocol & Knobs
+- **Trials per task (`-k`):** `5` by default (`SUBMIT.md` leaderboard minimum). An explicit `--attempt-count` above `5` raises it; lower values keep `5`.
+- **Sampling:** Terminus-2 with `temperature=1.0` under `--thinking` (`0.0` without), `parser_name="json"`, no `max_tokens`, `--agent-timeout-multiplier 1.0`, and `--max-retries 3`.
+- **Verifier:** Deterministic per-task test suites (no LLM judge).
+- **Opt-in CPU-only mode (`GBENCH_TB4_CPU_ONLY=1`):** switches to the official 63-task CPU-only package
+  `terminal-bench/terminal-bench-cpu-only@sha256:ff571d9450cd190a7c4b3b5e0d53cb287943c3de493a3c443efceeaf2c7a7a73`
+  (omits the 3 GPU tasks `fp8-rmsnorm-gemm`, `jax-speedrun-gpu`, and `math-eval-grader`). CPU-only runs
+  are marked `leaderboard_comparable=False`.
+- **Shared Harbor knobs:** `GBENCH_TB_PARSER`, `GBENCH_TB_TURN_MAX_TOKENS`, `GBENCH_TB_TIMEOUT_MULTIPLIER`,
+  `GBENCH_TB_CONTAINER_THREADS`, `GBENCH_TB_SALVAGE_PATCH`, `GBENCH_TB_KEEP_JOBS_DIR` (see [env-knobs.md](env-knobs.md)).
+
+## Running
+```bash
+gbench --evals terminal_bench_4 --remote-endpoint http://127.0.0.1:8000/v1 --model <model> --thinking --max-output-tokens 65536 --sandboxes 4
+```

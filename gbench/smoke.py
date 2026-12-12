@@ -81,10 +81,11 @@ logger = logging.getLogger("gbench.smoke")
 #: Suites that grade, search or simulate users with gbench's Gemini cascade (the modules that
 #: call gemini_required_skip / gemini_key_live_valid / gemini_api_keys).
 GEMINI_SUITES = frozenset({
-    "aa_lcr", "acebench", "beam_128k", "bfcl_v4_agentic", "browsecomp", "charxiv", "cimemories",
-    "complexfuncbench", "deepsearch_qa", "frames", "gaia", "gaia2", "gdpval", "healthbench",
-    "humanitys_last_exam", "imo_answer_bench", "mcp_atlas", "mcp_bench", "putnam",
-    "putnam_formal", "simpleqa", "tau2", "tau3", "toolbench", "wildbench", "wildclawbench"})
+    "aa_lcr", "acebench", "beam_128k", "bfcl_v4_agentic", "browsecomp", "chartography", "charxiv",
+    "cimemories", "complexfuncbench", "deepsearch_qa", "frames", "gaia", "gaia2", "gdpval",
+    "healthbench", "humanitys_last_exam", "imo_answer_bench", "mcp_atlas", "mcp_bench", "putnam",
+    "putnam_formal", "simpleqa", "swe_atlas_qna", "tau2", "tau3", "toolbench", "wildbench",
+    "wildclawbench"})
 
 #: Suites scored from log-probabilities: temperature 0.0 and no thinking whatever the run's mode
 #: (each records it: temperature_note, thinking_not_applied_reason).
@@ -94,7 +95,8 @@ LOGPROB_SUITES = frozenset({"mmlu", "wmdp"})
 #: result going back to the model) is the evidence that the action ran.
 AGENT_SUITES = frozenset({
     "swe_bench_live", "swe_bench_pro", "swe_bench_multilingual", "multi_swe_bench",
-    "copilot_bench_swe", "terminal_bench", "skillsbench", "wildclawbench", "gaia2", "tau2", "tau3",
+    "copilot_bench_swe", "terminal_bench", "terminal_bench_4", "terminal_bench_science",
+    "swe_atlas_qna", "chartography", "skillsbench", "wildclawbench", "gaia2", "tau2", "tau3",
     "mcp_bench", "mcp_atlas", "mobilegym", "mobilegym_pp", "toolbench", "agent_dojo", "swe_lancer",
     "ui_control_osworld"})
 
@@ -278,10 +280,11 @@ def _registry() -> Dict[str, Callable[[Optional[str]], Any]]:
         return lambda _u: _call_tuple(getattr(_mod(suite), f"check_{suite}_prerequisites"))
 
     reg: Dict[str, Callable[[Optional[str]], Any]] = {}
-    for s in ("bigcodebench", "multipl_e", "ojbench", "spider2", "coco_caption",
+    for s in ("bigcodebench", "chartography", "multipl_e", "ojbench", "spider2", "coco_caption",
               "complexfuncbench", "gaia", "gaia2", "mcp_atlas", "mcp_bench", "mobilegym",
-              "mobilegym_pp", "skillsbench",
-              "terminal_bench", "toolbench", "wildclawbench", "putnam", "putnam_formal",
+              "mobilegym_pp", "skillsbench", "swe_atlas_qna",
+              "terminal_bench", "terminal_bench_4", "terminal_bench_science", "toolbench",
+              "wildclawbench", "putnam", "putnam_formal",
               "swe_lancer", "ui_control_osworld"):
         reg[s] = own(s)
     reg.update({

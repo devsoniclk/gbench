@@ -89,6 +89,12 @@
    "source": "smoke-evalcloud/10-09-175120",
    "status": "success"
   },
+  "chartography": {
+   "duration_s": 3600.0,
+   "estimate": "initial estimate for Harbor 0.28.0 1-trial Chartography run with rewardkit judge",
+   "source": "estimate",
+   "status": "success"
+  },
   "chartqa": {
    "duration_s": 12.6,
    "source": "smoke-evalcloud/10-09-175120",
@@ -411,6 +417,12 @@
    "source": "smoke-lane3/10-10-193132",
    "status": "success"
   },
+  "swe_atlas_qna": {
+   "duration_s": 10000.0,
+   "estimate": "initial estimate for Harbor 0.28.0 3-trial SWE-Atlas QnA run with 3-vote rubric judge",
+   "source": "estimate",
+   "status": "success"
+  },
   "swe_bench_live": {
    "duration_s": 16206.0,
    "estimate": "that run was error: a lower bound on the suite's time",
@@ -453,6 +465,18 @@
    "duration_s": 16062.7,
    "estimate": "no clean --eval-limit 5 run; 9638 s for 3 samples in an earlier run, scaled to 5; that run was success, partial, 2 trial errors: a lower bound on the suite's time",
    "source": "ws10_rerun_h_terminal/09-12-004415",
+   "status": "success"
+  },
+  "terminal_bench_4": {
+   "duration_s": 16062.7,
+   "estimate": "initial estimate matching terminal_bench (Harbor 0.28.0 5-trial Terminus-2)",
+   "source": "estimate",
+   "status": "success"
+  },
+  "terminal_bench_science": {
+   "duration_s": 16062.7,
+   "estimate": "initial estimate matching terminal_bench (Harbor 0.28.0 5-trial Terminus-2)",
+   "source": "estimate",
    "status": "success"
   },
   "textvqa": {

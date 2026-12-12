@@ -78,8 +78,9 @@ at its start and records it in its result as `eval_limit_plan`.
     file is infra_required).
   - multi_swe_bench: top_p 0.95 (MSWE-agent's run.py / multirun.py get_args defaults); the
     temperature is passed as MSWE-agent's own --temperature.
-  - terminal_bench: the TB2.1 leaderboard's Terminus-2 settings (configs/leaderboard.yaml):
-    Terminus-2's json parser, agent-timeout multiplier 1.0, no thread-cap env. Terminus-2 itself
+  - terminal_bench, terminal_bench_4, terminal_bench_science, swe_atlas_qna, chartography:
+    Terminus-2 settings (temperature 1.0 under `--thinking`, json parser, agent-timeout
+    multiplier 1.0, no thread-cap env). Terminus-2 itself
     sends no max_tokens; gbench's relay sends the run's `--max-output-tokens` on every turn that
     carries none (`GBENCH_AGENT_MAX_TOKENS_FROM_RUN`, on by default; `0` sends none, as upstream).
   - cyberseceval (PurpleLlama CybersecurityBenchmarks llms/llm_base.py DEFAULT_TOP_P, sent by
@@ -1077,6 +1078,18 @@ exists it is noted. Full provisioning (checkouts, images, keys) is in each `docs
   OPENAI_API_KEY=EMPTY, OPENAI_BASE_URL and, when set, the `HARBOR_*` variables (other than
   `HARBOR_TELEMETRY`: gbench always sets `HARBOR_TELEMETRY=0`, Harbor's telemetry off) and the
   proxy variables.
+- terminal_bench_4: shares the `GBENCH_TB_*` knobs above; adds `GBENCH_TB4_CPU_ONLY=1` to select
+  the 63-task CPU-only package (`terminal-bench/terminal-bench-cpu-only`, omitting the 3 GPU tasks;
+  marks `leaderboard_comparable=False`).
+- terminal_bench_science: shares the `GBENCH_TB_*` knobs above (70 tasks, 5 trials/task).
+- swe_atlas_qna: shares the `GBENCH_TB_*` knobs above (124 tasks, 3 trials/task); adds
+  `GBENCH_SWE_ATLAS_DATASET_DIR` (optional local v1.1 Harbor task directory) and
+  `GBENCH_SWE_ATLAS_JUDGE_VOTES` (majority-vote count forwarded to the rubric judge via
+  `GeminiRelay`, default `3`).
+- chartography (not in `--evals all`; runs when named): shares the `GBENCH_TB_*` knobs above
+  (100 tasks, 1 trial/task); requires `GBENCH_CHARTOGRAPHY_DATASET_DIR` (local provisioned Harbor
+  task directory; fails closed if unset or `<100` tasks unless `GBENCH_CHARTOGRAPHY_ALLOW_SAMPLE=1`,
+  which marks `leaderboard_comparable=False`).
 - `--attempt-count` above 1 is recorded as not applied (`attempts.not_applied`) by aider_polyglot,
   livebench, scicode, toolbench and skillsbench, whose harnesses run a fixed protocol.
 - spider2: `GBENCH_SPIDER2_REPO_DIR`, `GBENCH_SPIDER2_GOLD_DIR`, `GBENCH_SPIDER2_LOCALDB_DIR` (legacy
